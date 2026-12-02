@@ -1,4 +1,4 @@
-importScripts("pyodide/pyodide.js");
+import { loadPyodide } from "./pyodide/pyodide.mjs";
 let py, run;
 self.onmessage = async ({data:m}) => {
   if(m.type==="init") {
@@ -12,7 +12,7 @@ self.onmessage = async ({data:m}) => {
     } catch(e) {self.postMessage({type:"fatal",error:String(e)});}
   } else if(m.type==="eval") {
     try {
-      const result=JSON.parse(run(m.code,m.file||"<repl>"));
+      const result=JSON.parse(await run(m.code,m.file||"<repl>"));
       self.postMessage({type:"result",id:m.id,...result});
     } catch(e) {
       self.postMessage({type:"result",id:m.id,error:String(e),figures:[]});

@@ -1,9 +1,9 @@
-# emacs-wasm
+# Soma
 
 A small, independent, browser-only Emacs scientific workbench. First vertical
 slice: upstream GNU Emacs (wasmacs), genuine Doom One theme, Emacs-native keys,
 a persistent CPython/NumPy kernel in its own Web Worker, and interactive Plotly
-figures. No backend executes user code. No native-language toolchains, cloud
+2D/3D figures and browser HTTP/HAR exploration. No backend executes user code. No native-language toolchains, cloud
 accounts, or Insula dependency.
 
 **Status:** experimental. This profile uses Doom's actual theme, not a qualified
@@ -20,8 +20,7 @@ python3 serve.py
 
 Preparation acquires fixed upstream sources and packages; the resulting
 `dist/` is static and self-contained. The server only serves files, with
-cross-origin isolation headers. For HTTPS static deployments, configure
-COOP: same-origin and COEP: require-corp. Use the offline button to cache
+cross-origin isolation headers. On GitHub Pages, the service worker bootstraps cross-origin isolation. Use the offline button to cache
 all static assets, then verify a reload with network disabled. Workspace
 persistence is upstream wasmacs IndexedDB storage; Python globals survive
 evaluations, but not kernel restart or page reload.
@@ -32,7 +31,7 @@ Open the seeded `experiment.py` file. C-c C-c evaluates region or buffer;
 C-c C-r evaluates a selected region; C-M-x evaluates the definition at point.
 The native browser REPL shares the same Python globals. Use Shift-Enter in
 the REPL for execution; Enter permits multiline input. Plot helpers
-`plot(x,y)`, `scatter(x,y)`, and `heatmap(z)` are available by default.
+`plot(x,y)`, `scatter(x,y)`, `heatmap(z)`, `surface(z)`, and `scatter3d(x,y,z)` are available by default.
 Kernel interrupt uses Pyodide's SharedArrayBuffer interrupt support; restart
 explicitly discards globals. Emacs and Python run in separate workers.
 
@@ -43,7 +42,7 @@ explicitly discards globals. Emacs and Python run in separate workers.
   pretend the separate bundled wasmacs shell Python shares that state.
 * Browser page owns presentation; Python sends data, never executable HTML.
 * Worker execution is serial, with explicit request IDs and generation fencing.
-* No remote transports or syncing in v0. Editor and kernel filesystems are
+* No remote compute transports or syncing in v0. Editor and kernel filesystems are
   separate in this slice; region evaluation transfers source, not a filesystem.
 * Browser shortcuts reserved by the OS/browser may be unavailable.
 * Upstream runtime and theme licensing applies. See generated licenses.
@@ -65,3 +64,5 @@ Run `python3 -m unittest discover -s tests` for protocol/source tests and
 `python3 tests/browser.py` (Playwright and Chromium required) for browser
 qualification. A missing browser is not a passing acceptance test.
 
+
+See [scope](docs/SCOPE.md) for the web workbench and explicit acceptance gates.

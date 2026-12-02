@@ -2,6 +2,7 @@
 import ast
 import contextlib
 import io
+import inspect
 import json
 import traceback
 import numpy as np
@@ -10,7 +11,8 @@ class Lab:
     def __init__(self):
         self.figures = []
         self.ns = {"__name__":"__main__", "np":np,
-                   "plot":self.plot, "scatter":self.scatter, "heatmap":self.heatmap}
+                   "plot":self.plot, "scatter":self.scatter, "heatmap":self.heatmap,
+                   "surface":self.surface, "scatter3d":self.scatter3d}
     def trace(self, x, y, mode, title):
         x, y = np.asarray(x), np.asarray(y)
         if x.ndim != 1 or y.ndim != 1 or len(x) != len(y):
@@ -28,7 +30,21 @@ class Lab:
         if z.ndim!=2 or z.size>100_000: raise ValueError("expected 2-D matrix <=100,000 entries")
         self.figures.append({"data":[{"type":"heatmap","z":z.tolist(),"colorscale":"Viridis"}],
                              "layout":{"title":{"text":str(title)}}})
-    def run(self, source, filename="<repl>"):
+    def surface(self,z,x=None,y=None,title="Surface"):
+        z=np.asarray(z)
+        if z.ndim!=2 or z.size>100_000: raise ValueError("expected 2-D matrix <=100,000 entries")
+        trace={"type":"surface","z":z.tolist(),"colorscale":"Viridis"}
+        if x is not None: trace["x"]=np.asarray(x).tolist()
+        if y is not None: trace["y"]=np.asarray(y).tolist()
+        self.figures.append({"data":[trace],"layout":{"title":{"text":str(title)}}})
+    def scatter3d(self,x,y,z,title="3-D scatter",mode="markers"):
+        a=[np.asarray(v) for v in (x,y,z)]
+        if any(v.ndim!=1 for v in a) or len({v.size for v in a})!=1 or a[0].size>100_000:
+            raise ValueError("expected three equal-length 1-D arrays")
+        self.figures.append({"data":[{"type":"scatter3d","mode":mode,
+                            **dict(zip(("x","y","z"),[v.tolist() for v in a]))}],
+                             "layout":{"title":{"text":str(title)}}})
+    async def run_async(self, source, filename="<repl>"):
         out, err = io.StringIO(), io.StringIO()
         self.figures = []
         result, error = None, None
@@ -37,18 +53,25 @@ class Lab:
                 tree=ast.parse(source,filename,"exec")
                 if tree.body and isinstance(tree.body[-1],ast.Expr):
                     prefix=ast.Module(body=tree.body[:-1],type_ignores=[])
-                    exec(compile(prefix,filename,"exec"),self.ns)
-                    value=eval(compile(ast.Expression(tree.body[-1].value),filename,"eval"),self.ns)
+                    pending=eval(compile(prefix,filename,"exec",flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT),self.ns)
+                    if inspect.isawaitable(pending): await pending
+                    value=eval(compile(ast.Expression(tree.body[-1].value),filename,"eval",flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT),self.ns)
+                    if inspect.isawaitable(value): value=await value
                     if value is not None:
                         self.ns["_"]=value
                         result=repr(value)
                 else:
-                    exec(compile(tree,filename,"exec"),self.ns)
+                    pending=eval(compile(tree,filename,"exec",flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT),self.ns)
+                    if inspect.isawaitable(pending): await pending
         except (Exception,KeyboardInterrupt,SystemExit):
             error=traceback.format_exc()
         return {"stdout":out.getvalue()[:100000],"stderr":err.getvalue()[:100000],
                 "result":None if result is None else result[:100000],"error":error,
                 "figures":self.figures}
+
+    def run(self, source, filename="<repl>"):
+        import asyncio
+        return asyncio.run(self.run_async(source,filename))
 
 def clean(x):
     # Plotly's JSON transport uses null for non-finite values.
@@ -58,6 +81,6 @@ def clean(x):
     return x
 
 lab=Lab()
-def run_json(source,filename="<repl>"):
-    return json.dumps(clean(lab.run(source,filename)),allow_nan=False)
+async def run_json(source,filename="<repl>"):
+    return json.dumps(clean(await lab.run_async(source,filename)),allow_nan=False)
 

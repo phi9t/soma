@@ -10,7 +10,7 @@ function start(){
   generation++; const g=generation;
   ready=false;busy=false;interrupt=crossOriginIsolated?new Uint8Array(new SharedArrayBuffer(1)):null;
   status("Python starting");
-  worker=new Worker("kernel-worker.js");
+  worker=new Worker("kernel-worker.js",{type:"module"});
   worker.onmessage=({data:m})=>{
     if(g!==generation)return;
     if(m.type==="ready"){ready=true;status("NumPy "+m.version+" · ready");line("CPython / NumPy ready. Same namespace for REPL and Emacs.");}
@@ -38,8 +38,8 @@ function render(fig){
   $("empty")?.remove();
   const div=document.createElement("div");div.className="figure";$("figures").prepend(div);
   const layout={...fig.layout,paper_bgcolor:"#202632",plot_bgcolor:"#171c25",
-    font:{color:"#d6dbe7"},margin:{l:45,r:25,t:45,b:40},autosize:true,height:280,
-    xaxis:{gridcolor:"#343d4e"},yaxis:{gridcolor:"#343d4e"}};
+    font:{color:"#d6dbe7"},margin:{l:45,r:25,t:45,b:40},autosize:true,height:360,
+    xaxis:{gridcolor:"#343d4e"},yaxis:{gridcolor:"#343d4e"},scene:{xaxis:{gridcolor:"#343d4e"},yaxis:{gridcolor:"#343d4e"},zaxis:{gridcolor:"#343d4e"}}};
   Plotly.newPlot(div,fig.data,layout,{responsive:true,displaylogo:false,scrollZoom:true});
   $("plot-count").textContent=$("figures").children.length+" figures";
 }
@@ -93,5 +93,6 @@ $("offline").onclick=async()=>{
   sw.active.postMessage({type:"cache-all"},[channel.port2]);
  }catch(e){$("notice").textContent=String(e);}
 };
+window.addEventListener("soma:python",e=>{evaluate(e.detail.code,e.detail.file);});
 start();
 

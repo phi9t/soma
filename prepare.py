@@ -37,7 +37,7 @@ def main():
     py = DIST / "pyodide"
     lock = json.loads(get(CDN + "pyodide-lock.json", py / "pyodide-lock.json").read_text())
     # The public Pyodide distribution includes the JS loader, core and stdlib.
-    names = ["pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip"]
+    names = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip"]
     jobs = [(CDN+n, py/n, None) for n in names]
     packages = lock["packages"]
     pending, seen = ["numpy"], set()
@@ -67,7 +67,7 @@ def main():
     editor.write_text(html)
     jobs.append(("https://cdn.jsdelivr.net/npm/plotly.js-dist-min@3.1.0/plotly.min.js",
                  DIST / "vendor/plotly.min.js", None))
-    for file in ["doom-themes-base.el","doom-themes.el","themes/doom-one-theme.el","LICENSE"]:
+    for file in ["doom-themes-base.el","doom-themes.el","themes/doom-one-theme.el"]:
         jobs.append(("https://raw.githubusercontent.com/doomemacs/themes/"+DOOM+"/"+file,
                     DIST/"doom"/Path(file).name, None))
     with ThreadPoolExecutor(max_workers=8) as pool:

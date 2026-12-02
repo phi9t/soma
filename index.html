@@ -4,7 +4,7 @@
 <body>
 <header><div class="brand">soma<span>.</span> <small>Scientific workbench</small></div>
 <div class="layout-controls"><label for="layout">Layout</label><select id="layout" aria-label="Workspace layout"><option value="split">Side by side</option><option value="stack">Top / bottom</option><option value="columns">Three columns</option><option value="editor">Editor focus</option><option value="results">Results focus</option></select><div class="font-controls" role="group" aria-label="Emacs font size"><button id="font-down" title="Smaller Emacs font" aria-label="Decrease editor font size">−</button><button id="font-reset" title="Reset Emacs font to 14 px" aria-label="Reset editor font size"><span id="font-value">14</span> px</button><button id="font-up" title="Larger Emacs font" aria-label="Increase editor font size">+</button></div></div>
-<span id="editor-status">Emacs starting</span><span id="status">Python starting</span>
+<span id="editor-status">Emacs starting</span><span id="status">Python starting</span><span id="ty-status" title="Local Python analysis (starts on first request)">ty · on demand</span>
 <button id="offline">Cache offline</button><button id="export" disabled>Export files</button><button id="restore" disabled>Restore files</button><button id="legacy-export" hidden>Recover earlier files</button><input type="file" id="workspace-file" accept=".wasifs" hidden><button id="interrupt" disabled>Interrupt</button><button id="restart">Restart kernel</button>
 </header>
 <main data-layout="split"><section class="editor"><div class="label">EDITOR <span>C-c C-c · run &nbsp; C-c C-f · function &nbsp; C-c C-z · REPL</span></div><iframe title="GNU Emacs" id="editor"></iframe></section>

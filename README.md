@@ -52,7 +52,7 @@ Save Emacs files under `/home/user` with **C-x C-s**. Wasmacs saves that directo
 
 ## Ship to GitHub Pages
 
-Place this repository at the root of a GitHub repository, select **Settings → Pages → GitHub Actions**, then run the **Soma Pages** workflow or push to `main`. The workflow builds `dist/`, runs the browser suites and uploads the static output. All app URLs are relative to the Pages project path. On a host without isolation headers, a service worker supplies them on the first controlled reload. HTTPS or localhost is required.
+The public workbench is at <https://phi9t.github.io/soma/>. Source lives on `main`; the site is served from the `gh-pages` branch, which contains the verified static distribution. To automate future deployments, install the [Pages workflow template](docs/pages-workflow.yml) at `.github/workflows/pages.yml` using a credential with workflow-write permission and switch **Settings → Pages** to GitHub Actions. The template builds `dist/`, runs the browser suites and uploads the static output. All app URLs are relative to the Pages project path. On a host without isolation headers, a service worker supplies them on the first controlled reload. HTTPS or localhost is required.
 
 ## Verify
 

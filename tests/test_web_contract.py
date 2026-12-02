@@ -11,7 +11,7 @@ class WebContractTests(unittest.TestCase):
         self.assertIn('type:"module"',(ROOT/"web/app.js").read_text())
         self.assertIn('import { loadPyodide }',(ROOT/"web/kernel-worker.js").read_text())
     def test_pages_workflow(self):
-        s=(ROOT/".github/workflows/pages.yml").read_text()
+        s=(ROOT/"docs/pages-workflow.yml").read_text()
         self.assertIn("tests/browser.py",s)
         self.assertIn("actions/deploy-pages@",s)
 

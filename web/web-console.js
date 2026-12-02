@@ -6,7 +6,7 @@ const sensitive=/^(authorization|proxy-authorization|cookie|set-cookie|x-api-key
 const secretQuery=/^(token|access_token|api_key|apikey|key|password|secret|signature|sig|auth)$/i;
 function redactedURL(raw){
  const u=new URL(raw);
- u.username="";u.password="";
+ u.username="";u.password="";u.hash="";
  for(const k of Array.from(u.searchParams.keys()))if(secretQuery.test(k))u.searchParams.delete(k);
  return u.href;
 }
@@ -30,13 +30,20 @@ async function request(){
   const t=performance.now();
   const r=await fetch(url,{method,headers,body,credentials:"omit",signal:controller.signal,redirect:"error",cache:"no-store"});
   const reader=r.body?.getReader();let chunks=[],size=0,truncated=false;
-  if(reader)while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2_000_000){truncated=true;await reader.cancel();break;}chunks.push(value);}
+  if (reader) while (true) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    const remaining = 2_000_000 - size;
+    chunks.push(value.subarray(0, remaining));
+    size += Math.min(value.length, remaining);
+    if (value.length > remaining) { truncated = true; await reader.cancel(); break; }
+  }
   const bytes=new Uint8Array(chunks.reduce((n,b)=>n+b.length,0));let offset=0;for(const b of chunks){bytes.set(b,offset);offset+=b.length;}
   const text=new TextDecoder().decode(bytes);
-  let json=null;try{json=JSON.parse(text);}catch{}
+  let responseBody=text, formatted=text;try{responseBody=JSON.parse(text);formatted=JSON.stringify(responseBody,null,2);}catch{}
   const hdr=Array.from(r.headers).filter(([k])=>!sensitive.test(k));
-  lastResponse={status:r.status,url:redactedURL(r.url||url.href),headers:hdr,body:json===null?text:json,truncated};
-  log.textContent=r.status+" "+r.statusText+"  ·  "+Math.round(performance.now()-t)+" ms\n"+hdr.map(x=>x.join(": ")).join("\n")+"\n\n"+(json===null?text:JSON.stringify(json,null,2))+(truncated?"\n[response truncated]":"");
+  lastResponse={status:r.status,url:redactedURL(r.url||url.href),headers:hdr,body:responseBody,truncated};
+  log.textContent=r.status+" "+r.statusText+"  ·  "+Math.round(performance.now()-t)+" ms\n"+hdr.map(x=>x.join(": ")).join("\n")+"\n\n"+formatted+(truncated?"\n[response truncated]":"");
   $("http-python").disabled=false;
  }catch(e){log.textContent=String(e)+"\nBrowser CORS, mixed-content rules, redirects and network errors can block requests. Soma has no bypass proxy.";}
  finally{active=null;$("http-send").disabled=false;$("http-cancel").disabled=true;}
@@ -44,9 +51,7 @@ async function request(){
 form.onsubmit=e=>{e.preventDefault();request();};
 $("http-cancel").onclick=()=>active?.abort();
 $("http-python").onclick=()=>{if(lastResponse){
- document.querySelector('[data-view="science"]').click();
- const payload=JSON.stringify(lastResponse);
- window.dispatchEvent(new CustomEvent("soma:python",{detail:{code:"import json\nresponse = json.loads("+JSON.stringify(payload)+")\nresponse['status']",file:"<http>"}}));
+ window.dispatchEvent(new CustomEvent("soma:response", {detail: lastResponse}));
 }};
 $("http-har").onchange=async e=>{
  const file=e.target.files[0];if(!file)return;

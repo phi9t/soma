@@ -18,14 +18,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install numpy==2.4.6 playwright
+      - run: pip install numpy==2.4.6 playwright==1.65.3
       - run: python -m playwright install --with-deps chromium
       - run: python -m unittest discover -s tests
       - run: python prepare.py
-      - name: Browser smoke
+      - name: Browser acceptance under the Pages subpath
         run: |
-          python serve.py &
           python tests/browser.py
+          python tests/browser_offline.py
+          python tests/browser_http.py
+          python tests/browser_home.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

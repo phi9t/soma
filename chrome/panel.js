@@ -7,7 +7,9 @@ function sanitizeURL(raw){
 }
 function sanitize(har){
   const entries=[];
-  for(const x of (har.log?.entries||[]).slice(0,1000)){
+  const source = har.entries ?? har.log?.entries;
+  if (!Array.isArray(source)) throw Error("Chrome returned an invalid network log.");
+  for(const x of source.slice(0,1000)){
     try{
       const req=x.request||{},res=x.response||{};
       entries.push({startedDateTime:x.startedDateTime,time:x.time,

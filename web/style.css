@@ -2,3 +2,16 @@
 
 
 .pane{display:flex;flex:1;flex-direction:column;min-height:0}.pane[hidden]{display:none}.tabs{display:flex;gap:6px;background:#202632;padding:7px}.tabs button[aria-pressed=true]{background:#41536c}.request-line{display:flex;gap:6px}#http-form,.har{display:flex;flex-direction:column;gap:8px;padding:10px}#http-form label{display:flex;flex-direction:column;gap:4px;color:#a8b3c4}input,select{background:#151a22;border:1px solid #485369;color:#eee;border-radius:4px;padding:7px;min-width:0}#http-url,#http-captures{flex:1;width:100%}#http-result{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;flex:1;margin:0;padding:12px;color:#b9d2e9;font:12px/1.5 monospace}
+
+/* Keep editor and console controls compact enough for a keyboard-first session. */
+:root{color-scheme:dark}body{font-family:Inter,system-ui,sans-serif}
+.brand{font-size:21px;letter-spacing:-.6px}.brand small{font-size:11px;letter-spacing:0;font-weight:500}
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid #88c9e8;outline-offset:2px}
+#divider{touch-action:none}.editor,.side,.pane{min-width:0}
+#output .input{margin:12px 0 3px;border-top:1px solid #303a46;padding-top:8px;color:#9ecbef}
+#output .error{border-left:2px solid #dd8585;padding-left:8px}
+#prompt{white-space:nowrap}#code{max-height:200px}
+.figure-card{margin:0 0 10px;padding:0 0 5px;border:1px solid #36404c;border-radius:6px;background:#1b222b}
+.figure-card .figure{margin:0;border:0}.figure-card>button{font-size:11px;margin-left:8px;background:transparent}
+#empty{padding:8px 4px;color:#a1b0c1}#empty p{margin:0 0 10px}
+@media(max-width:700px){body{min-height:680px}header{gap:6px;padding:6px 10px}.brand{font-size:18px}.editor{flex-basis:41%}.label{padding:5px 8px}footer{flex-wrap:wrap;gap:3px}.console{flex:1.25}.side{min-height:0}#repl{padding:4px}#output,#figures{padding:6px}.tabs{padding:3px}}

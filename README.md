@@ -1,71 +1,72 @@
 # Soma
 
-A small, independent, browser-only Emacs scientific workbench. First vertical
-slice: upstream GNU Emacs (wasmacs), genuine Doom One theme, Emacs-native keys,
-a persistent CPython/NumPy kernel in its own Web Worker, and interactive Plotly
-2D/3D figures and browser HTTP/HAR exploration. No backend executes user code. No native-language toolchains, cloud
-accounts, or Insula dependency.
+Soma is a local scientific workbench that runs in a browser tab. GNU Emacs 30.2 runs Doom 2.2.4 with native Emacs keys. A second WebAssembly worker runs CPython and NumPy. The editor and the browser REPL use one Python namespace. Plotly renders interactive figures beside the editor.
 
-**Status:** experimental. This profile uses Doom's actual theme, not a qualified
-boot of Doom's package manager/core. Full minimal Doom startup is a distinct
-acceptance gate; do not confuse a theme with the Doom distribution.
+## Run locally
 
-## Run
+Use Python 3.12 or later for assembly. The first build downloads fixed versions of Wasmacs, Doom, Pyodide, NumPy, Plotly and xterm. Cached inputs can be reused for later builds.
 
 ```sh
 python3 prepare.py
 python3 serve.py
-# open http://localhost:8765/
 ```
 
-Preparation acquires fixed upstream sources and packages; the resulting
-`dist/` is static and self-contained. The server only serves files, with
-cross-origin isolation headers. On GitHub Pages, the service worker bootstraps cross-origin isolation. Use the offline button to cache
-all static assets, then verify a reload with network disabled. Workspace
-persistence is upstream wasmacs IndexedDB storage; Python globals survive
-evaluations, but not kernel restart or page reload.
+Open <http://localhost:8765/> in desktop Chrome or Chromium. The HTTP server serves static files. All code evaluation and plotting happen in the tab. A completed distribution is about 102 MiB. First startup also needs memory for the decompressed Emacs filesystem and both Wasm runtimes.
 
-## Workflow
+## Take a sine wave from the editor to the REPL
 
-Open the seeded `experiment.py` file. C-c C-c evaluates region or buffer;
-C-c C-r evaluates a selected region; C-M-x evaluates the definition at point.
-The native browser REPL shares the same Python globals. Use Shift-Enter in
-the REPL for execution; Enter permits multiline input. Plot helpers
-`plot(x,y)`, `scatter(x,y)`, `heatmap(z)`, `surface(z)`, and `scatter3d(x,y,z)` are available by default.
-Kernel interrupt uses Pyodide's SharedArrayBuffer interrupt support; restart
-explicitly discards globals. Emacs and Python run in separate workers.
+1. In the seeded `experiment.py`, press **C-c C-c**. The REPL displays `(400,)` and the 2D figure appears below it. Hover to inspect points or use the modebar to zoom.
+2. Press **C-c C-z** to focus the REPL. Enter `float(np.max(y))` and press **Shift+Enter**. It reads the same array that Emacs created.
+3. Run the following in the REPL. Drag the surface to orbit and scroll to zoom.
 
-## Boundaries
+```python
+u = np.linspace(-3, 3, 80)
+a, b = np.meshgrid(u, u)
+surface(np.cos(a*a + b*b) / (1 + a*a + b*b), x=u, y=u, title="Wave field")
+```
 
-* Upstream wasmacs supplies the editor and VFS; no changes to its C core yet.
-* CPython/Pyodide owns the sole interactive scientific namespace. We do not
-  pretend the separate bundled wasmacs shell Python shares that state.
-* Browser page owns presentation; Python sends data, never executable HTML.
-* Worker execution is serial, with explicit request IDs and generation fencing.
-* No remote compute transports or syncing in v0. Editor and kernel filesystems are
-  separate in this slice; region evaluation transfers source, not a filesystem.
-* Browser shortcuts reserved by the OS/browser may be unavailable.
-* Upstream runtime and theme licensing applies. See generated licenses.
-* Python arbitrary code runs locally; this is not an untrusted code isolation
-  service. Open only trusted code. Offline caching is not a backup.
+| Where | Action | Key |
+| --- | --- | --- |
+| Python buffer | Run the selection, or the entire buffer when nothing is selected | C-c C-c |
+| Python buffer | Run just the active region | C-c C-r |
+| Python buffer | Run the definition at point, including its decorators | C-c C-f or C-M-x |
+| Python buffer | Focus the REPL | C-c C-z |
+| Python buffer | Save the file | C-x C-s |
+| REPL | Run multiline input | Shift+Enter |
+| REPL | Recall an earlier command and return to the current draft | Alt+Up / Alt+Down |
+| REPL | Return to the editor | Esc |
 
-## Qualification gates
+The kernel provides `plot(x, y)`, `scatter(x, y)`, `heatmap(z)`, `surface(z, x=None, y=None)`, and `scatter3d(x, y, z)`. Each takes an optional title. Evaluations show stdout, stderr, the final expression, and tracebacks. Top-level `await` works. If Python is starting or busy, Emacs evaluations queue in order. **Interrupt** cancels queued evaluations and interrupts the running Python loop while preserving the namespace. **Restart kernel** starts a fresh interpreter.
 
-1. Real GNU Emacs boots, actual Doom theme loads, no upstream CDN requests.
-2. Evaluate an Emacs selection into CPython; inspect the same variable in REPL.
-3. NumPy computation, stdout, final expression, exception recovery.
-4. Plotly scatter/heatmap with native hover, zoom, pan.
-5. Infinite Python loop interrupt, then subsequent evaluation.
-6. Save editor file, reload offline, reopen file.
-7. Separate minimal *Doom core* bring-up, with reproducible package closure.
-   Do not expand the scope to Rust, C++, CUDA or remote compute.
+## Work with an API
 
-Run `python3 -m unittest discover -s tests` for protocol/source tests and
-`python3 tests/browser.py` (Playwright and Chromium required) for browser
-qualification. A missing browser is not a passing acceptance test.
+Use **HTTP / HAR** to compose a request. Inspect the status, elapsed time, response headers and JSON or text. **Inspect in Python** binds the response to a Python dictionary. For a JSON object containing a numeric `values` array, evaluate `np.asarray(response["body"]["values"]).mean()`.
 
+The composer follows the browser's CORS and mixed-content rules and omits ambient credentials. You can also call `await http(url)` directly from Python. The optional [Chrome DevTools panel](chrome/README.md) exports request metadata from the inspected tab. Import a HAR, choose a request, review the fields, then click **Send**. Bodies and query strings are omitted by the panel exporter.
 
-See [scope](docs/SCOPE.md) for the web workbench and explicit acceptance gates.
+## Reopen offline
 
-Optional Chrome DevTools export: see [chrome/README.md](chrome/README.md).
-Full Doom is tracked in [docs/DOOM.md](docs/DOOM.md).
+Click **Cache offline** once while online. Soma checks the size and SHA-256 of each asset before activating the offline copy. Wait for **Offline cached**, then reopen the same site in the same browser profile. Clicking **Offline cached** while online checks for an updated copy. A failed download leaves the prior copy usable.
+
+Save Emacs files under `/home/user` with **C-x C-s**. Wasmacs saves that directory to IndexedDB. **Export files** downloads a `.wasifs` snapshot. Use **Restore files** to review and replace the editor workspace from a backup. Restore accepts a regular-file/directory Wasmacs archive up to 64 MiB and 20,000 entries. Restoring leaves the running Python session available. Use one editing tab for a given project: simultaneous saves in two tabs can replace each other. If a snapshot exists from an earlier, unscoped Wasmacs build, **Recover earlier files** downloads it for review and restore. Python variables live for the kernel session. Reloading creates a fresh Python namespace. Python's virtual filesystem is separate from the editor's saved directory. Clearing site data removes local files and the cached site.
+
+## Ship to GitHub Pages
+
+Place this repository at the root of a GitHub repository, select **Settings → Pages → GitHub Actions**, then run the **Soma Pages** workflow or push to `main`. The workflow builds `dist/`, runs the browser suites and uploads the static output. All app URLs are relative to the Pages project path. On a host without isolation headers, a service worker supplies them on the first controlled reload. HTTPS or localhost is required.
+
+## Verify
+
+```sh
+python3 -m pip install numpy==2.4.6 playwright==1.65.3
+python3 -m playwright install chromium
+python3 -m unittest discover -s tests
+python3 prepare.py
+python3 tests/browser.py
+python3 tests/browser_http.py
+python3 tests/browser_offline.py
+python3 tests/browser_home.py
+```
+
+Set `SOMA_CHROMIUM` to use an existing Chromium binary. The browser suites use disposable profiles and loopback servers. The main suite operates the Emacs terminal, runs NumPy, inspects figures, saves a file, and opens it again offline. The HTTP suite exercises the exporter's Chrome callback contract, then makes real browser requests to a fixture with and without CORS. The offline suite exercises concurrent provisioning, failed updates and cold startup.
+
+For the pinned Doom startup and its one-module profile, see [Browser Doom profile](docs/DOOM.md). The [scope](docs/SCOPE.md) describes the application boundaries.

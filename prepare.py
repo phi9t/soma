@@ -1,7 +1,9 @@
 """Assemble a static app from immutable versioned upstream inputs."""
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-import hashlib, json, shutil, tarfile, urllib.request
+import hashlib, json, shutil, tarfile, tempfile, urllib.request
+from prepare_emacs import prepare_emacs
+from prepare_doom import prepare_doom
 
 ROOT = Path(__file__).resolve().parent
 CACHE = ROOT / ".cache"
@@ -15,26 +17,43 @@ CACHE.mkdir(exist_ok=True)
 def get(url, dest, sha=None):
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
+    # Key download reuse by immutable URL, including the runtime version.
+    # Building from an empty directory prevents deleted assets leaking into Pages.
+    cached = CACHE / "downloads" / hashlib.sha256(url.encode()).hexdigest()
+    if sha and dest.exists() and hashlib.sha256(dest.read_bytes()).hexdigest() != sha:
+        dest.unlink()
     if not dest.exists():
-        tmp = dest.with_suffix(dest.suffix + ".partial")
-        with urllib.request.urlopen(url, timeout=60) as r, tmp.open("wb") as w:
-            shutil.copyfileobj(r, w)
-        tmp.replace(dest)
+        if sha and cached.exists() and hashlib.sha256(cached.read_bytes()).hexdigest() != sha:
+            cached.unlink()
+        if not cached.exists():
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=cached.parent, delete=False) as stream:
+                tmp = Path(stream.name)
+            try:
+                with urllib.request.urlopen(url, timeout=60) as response, tmp.open("wb") as stream:
+                    shutil.copyfileobj(response, stream)
+                if sha and hashlib.sha256(tmp.read_bytes()).hexdigest() != sha:
+                    raise ValueError(f"checksum mismatch: {url}")
+                tmp.replace(cached)
+            finally:
+                tmp.unlink(missing_ok=True)
+        shutil.copyfile(cached, dest)
     if sha and hashlib.sha256(dest.read_bytes()).hexdigest() != sha:
         raise ValueError(f"checksum mismatch: {dest}")
     return dest
 
-def main():
-    DIST.mkdir(exist_ok=True)
+def build(dist):
+    dist.mkdir()
     upstream = CACHE / ("wasmacs-" + WASMACS)
     if not (upstream / "docs/app/xterm-atomics-pdump.html").exists():
         archive = get("https://codeload.github.com/modeverv/wasmacs/tar.gz/" + WASMACS,
                       CACHE / ("wasmacs-" + WASMACS + ".tar.gz"))
         with tarfile.open(archive) as tar:
             tar.extractall(CACHE, filter="data")
-    shutil.copytree(upstream / "docs", DIST / "wasmacs", dirs_exist_ok=True)
-    shutil.copytree(ROOT / "web", DIST, dirs_exist_ok=True)
-    py = DIST / "pyodide"
+    prepare_emacs(upstream / "docs", dist / "wasmacs", WASMACS)
+    shutil.copytree(ROOT / "web", dist, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    py = dist / "pyodide"
     lock = json.loads(get(CDN + "pyodide-lock.json", py / "pyodide-lock.json").read_text())
     # The public Pyodide distribution includes the JS loader, core and stdlib.
     names = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip"]
@@ -56,32 +75,50 @@ def main():
         "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0/lib/addon-fit.js":
             "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js",
     }
-    editor = DIST / "wasmacs/app/xterm-atomics-pdump.html"
+    editor = dist / "wasmacs/app/xterm-atomics-pdump.html"
     html = editor.read_text()
     for old, new in xterm.items():
         name = new.rsplit("/",1)[1]
-        jobs.append((new, DIST / "vendor" / name, None))
+        jobs.append((new, dist / "vendor" / name, None))
         html = html.replace(old, "../../vendor/" + name)
     # Our own offline worker and static host provide the COI contract.
     html = html.replace('<script src="../coi-serviceworker.js"></script>', '')
     editor.write_text(html)
     jobs.append(("https://cdn.jsdelivr.net/npm/plotly.js-dist-min@3.1.0/plotly.min.js",
-                 DIST / "vendor/plotly.min.js", None))
+                 dist / "vendor/plotly.min.js", None))
     for file in ["doom-themes-base.el","doom-themes.el","themes/doom-one-theme.el","LICENSE"]:
         jobs.append(("https://raw.githubusercontent.com/doomemacs/themes/"+DOOM+"/"+file,
-                    DIST/"doom"/Path(file).name, None))
+                    dist/"doom"/Path(file).name, None))
     for pkg, version in [("@xterm/xterm","5.5.0"),("@xterm/addon-fit","0.10.0"),("plotly.js-dist-min","3.1.0")]:
         jobs.append(("https://cdn.jsdelivr.net/npm/"+pkg+"@"+version+"/LICENSE",
-                     DIST/"vendor"/(pkg.rsplit("/",1)[-1]+".LICENSE"),None))
+                     dist/"vendor"/(pkg.rsplit("/",1)[-1]+".LICENSE"),None))
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(lambda j: get(*j), jobs))
+    prepare_doom(ROOT, CACHE, dist, get)
     # Snapshot the exact produced asset bytes; wheel checksums come from the upstream lock.
-    files = sorted(p for p in DIST.rglob("*") if p.is_file() and p.name!="assets.json")
-    manifest = [{"path":p.relative_to(DIST).as_posix(),
+    files = sorted(p for p in dist.rglob("*") if p.is_file() and p.name!="assets.json")
+    manifest = [{"path":p.relative_to(dist).as_posix(),
                  "sha256":hashlib.sha256(p.read_bytes()).hexdigest(),
                  "bytes":p.stat().st_size} for p in files]
-    (DIST/"assets.json").write_text(json.dumps(manifest,separators=(",",":")))
+    (dist/"assets.json").write_text(json.dumps(manifest,separators=(",",":")))
     print(f"Prepared {len(manifest)} files, {sum(p['bytes'] for p in manifest)/2**20:.1f} MiB")
 
-if __name__ == "__main__": main()
+def main():
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".soma-build-") as work:
+        stage = Path(work) / "dist"
+        build(stage)
+        # Only publish a complete build. Restore the previous tree if moving
+        # the finished directory into place fails.
+        backup = Path(work) / "previous"
+        if DIST.exists():
+            DIST.rename(backup)
+        try:
+            stage.rename(DIST)
+        except OSError:
+            if backup.exists():
+                backup.rename(DIST)
+            raise
 
+
+if __name__ == "__main__":
+    main()

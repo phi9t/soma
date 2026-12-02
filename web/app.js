@@ -1,98 +1,266 @@
-const $=id=>document.getElementById(id);
-const encoder=new TextEncoder(),decoder=new TextDecoder();
-const frame=$("editor"), output=$("output"), code=$("code");
-let worker, interrupt, ready=false, busy=false, generation=0, seq=0, latestImage, editorReady=false;
-const line=(text,cls="muted")=>{const e=document.createElement("div");e.className=cls;e.textContent=text;output.append(e);output.scrollTop=output.scrollHeight;};
-function controls(){ $("run").disabled=!ready||busy;$("interrupt").disabled=!busy||!interrupt; }
-function status(s){$("status").textContent=s;controls();}
-function start(){
-  if(worker)worker.terminate();
-  generation++; const g=generation;
-  ready=false;busy=false;interrupt=crossOriginIsolated?new Uint8Array(new SharedArrayBuffer(1)):null;
+import "./offline.js";
+import {openWorkspace} from "./workspace.js";
+
+const $ = id => document.getElementById(id);
+const frame = $("editor");
+const output = $("output");
+const code = $("code");
+const history = [];
+let historyIndex = 0, draft = "";
+let worker, interrupt, busy = false, ready = false, editorReady = false;
+let generation = 0, seq = 0, latestImage, starting = false;
+const editorQueue = [];
+
+function drainEditorQueue() {
+  if (!ready || busy || !editorQueue.length) return;
+  const {message, label} = editorQueue.shift();
+  submit(message, label);
+}
+
+function clearEditorQueue() {
+  if (editorQueue.length) line("Cancelled " + editorQueue.length + " queued editor evaluation(s).");
+  editorQueue.length = 0;
+}
+
+function line(text, className = "muted") {
+  const entry = document.createElement("div");
+  entry.className = className;
+  entry.textContent = text;
+  output.append(entry);
+  output.scrollTop = output.scrollHeight;
+}
+
+function status(label) {
+  $("status").textContent = label + (editorQueue.length ? " · " + editorQueue.length + " queued" : "");
+  $("run").disabled = !ready || busy;
+  $("interrupt").disabled = !busy || !interrupt;
+  $("prompt").textContent = "In [" + (seq + 1) + "]";
+}
+
+function start() {
+  worker?.terminate();
+  const current = ++generation;
+  ready = false;
+  starting = true;
+  clearEditorQueue();
+  busy = false;
+  interrupt = crossOriginIsolated ? new Uint8Array(new SharedArrayBuffer(1)) : null;
   status("Python starting");
-  worker=new Worker("kernel-worker.js",{type:"module"});
-  worker.onmessage=({data:m})=>{
-    if(g!==generation)return;
-    if(m.type==="ready"){ready=true;status("NumPy "+m.version+" · ready");line("CPython / NumPy ready. Same namespace for REPL and Emacs.");}
-    else if(m.type==="fatal"){ready=false;busy=false;line(m.error,"error");status("Kernel failed");}
-    else if(m.type==="result"&&m.id===seq){
-      if(m.stdout)line(m.stdout,"result");
-      if(m.stderr)line(m.stderr,"error");
-      if(m.result!==null&&m.result!==undefined)line(m.result,"result");
-      if(m.error)line(m.error,"error");
-      for(const figure of m.figures||[])render(figure);
-      busy=false;status("Python · ready");
+  worker = new Worker("kernel-worker.js", {type:"module"});
+  worker.onmessage = ({data: m}) => {
+    if (current !== generation) return;
+    if (m.type === "ready") {
+      starting = false;
+      ready = true;
+      status("NumPy " + m.version + " · ready");
+      line("CPython " + m.python + "  ·  NumPy " + m.version);
+      drainEditorQueue();
+    } else if (m.type === "fatal") {
+      starting = ready = busy = false;
+      clearEditorQueue();
+      line(m.error, "error");
+      status("Kernel failed");
+    } else if (m.type === "result" && m.id === seq) {
+      if (m.stdout) line(m.stdout, "result");
+      if (m.stderr) line(m.stderr, "error");
+      if (m.result != null) line(m.result, "result");
+      if (m.error) line(m.error, "error");
+      for (const figure of m.figures || []) render(figure);
+      busy = false;
+      status("Python · ready");
+      drainEditorQueue();
     }
   };
-  worker.onerror=e=>{if(g===generation){ready=false;busy=false;line(e.message,"error");status("Kernel failed");}};
-  worker.postMessage({type:"init",interrupt:interrupt?.buffer});
+  worker.onerror = e => {
+    if (current !== generation) return;
+    starting = ready = busy = false;
+    clearEditorQueue();
+    line(e.message, "error");
+    status("Kernel failed");
+  };
+  worker.postMessage({type: "init", interrupt: interrupt?.buffer});
 }
-function evaluate(source,file){
-  if(!ready||busy){line("Kernel is not ready or is already executing.","error");return false;}
-  if(interrupt)Atomics.store(interrupt,0,0);
-  busy=true;seq++;line("In ["+seq+"]: "+source,"entry input");status("Python · running");
-  worker.postMessage({type:"eval",id:seq,code:source,file});
+
+function submit(message, label) {
+  if (!ready || busy) {
+    const reason = busy ? "Python is running. Interrupt or wait for the result." : "Python is starting or unavailable.";
+    $("notice").textContent = reason;
+    line(reason, "error");
+    return false;
+  }
+  if (interrupt) Atomics.store(interrupt, 0, 0);
+  busy = true;
+  seq++;
+  showScience();
+  line("In [" + seq + "]  " + label, "entry input");
+  status("Python · running");
+  worker.postMessage({...message, id: seq});
   return true;
 }
-function render(fig){
-  $("empty")?.remove();
-  const div=document.createElement("div");div.className="figure";$("figures").prepend(div);
-  const layout={...fig.layout,paper_bgcolor:"#202632",plot_bgcolor:"#171c25",
-    font:{color:"#d6dbe7"},margin:{l:45,r:25,t:45,b:40},autosize:true,height:360,
-    xaxis:{gridcolor:"#343d4e"},yaxis:{gridcolor:"#343d4e"},scene:{xaxis:{gridcolor:"#343d4e"},yaxis:{gridcolor:"#343d4e"},zaxis:{gridcolor:"#343d4e"}}};
-  Plotly.newPlot(div,fig.data,layout,{responsive:true,displaylogo:false,scrollZoom:true});
-  $("plot-count").textContent=$("figures").children.length+" figures";
-}
-$("repl").onsubmit=e=>{e.preventDefault();if(code.value.trim()&&evaluate(code.value,"<repl>"))code.value="";};
-code.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.shiftKey){e.preventDefault();$("repl").requestSubmit();}});
-$("interrupt").onclick=()=>{if(busy&&interrupt){Atomics.store(interrupt,0,2);line("Interrupt requested.");}};
-$("restart").onclick=()=>{if(confirm("Restart Python? Current variables will be lost."))start();};
-$("export").onclick=()=>{if(!latestImage){line("No editor snapshot yet.");return;}const url=URL.createObjectURL(new Blob([latestImage]));const a=document.createElement("a");a.href=url;a.download="workspace.wasifs";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
-function elispString(s){return JSON.stringify(s).replace(/\u2028/g,"\\u2028").replace(/\u2029/g,"\\u2029");}
-function lispFile(name,text){return "(progn (with-temp-file "+elispString(name)+" (insert "+elispString(text)+")) (load "+elispString(name)+" nil nil t))";}
-const options=Promise.all(["doom/doom-themes-base.el","doom/doom-themes.el","doom/doom-one-theme.el","profile.el"].map(async p=>{
- const r=await fetch(p);if(!r.ok)throw Error("Missing "+p);return r.text();
-})).then(([base,theme,one,profile])=>[
- "(make-directory \"/home/user/.emacs-lab\" t)",
- "(add-to-list 'load-path \"/home/user/.emacs-lab\")",
- lispFile("/home/user/.emacs-lab/doom-themes-base.el",base),
- lispFile("/home/user/.emacs-lab/doom-themes.el",theme),
- lispFile("/home/user/.emacs-lab/doom-one-theme.el",one),
- "(progn (add-to-list 'custom-theme-load-path \"/home/user/.emacs-lab\") (load-theme 'doom-one t))",
- lispFile("/home/user/.emacs-lab/profile.el",profile)
-]);
-window.addEventListener("message",async e=>{
- if(e.origin!==location.origin||e.source!==frame.contentWindow)return;
- const m=e.data;
- if(m?.type==="wasmacs:options-request"){
-   try{frame.contentWindow.postMessage({type:"wasmacs:options",extraEvals:await options},location.origin);}
-   catch(err){$("editor-status").textContent="Editor setup failed";line(String(err),"error");}
- }else if(m?.type==="wasmacs:user-image"){latestImage=m.bytes;}
- else if(m?.type==="wasmacs:message"){
-   try{const msg=JSON.parse(decoder.decode(Uint8Array.from(atob(m.text),x=>x.charCodeAt(0))));
-       if(msg.type==="ready"){editorReady=true;$("editor-status").textContent="Emacs · "+msg.theme;}
-       if(msg.type==="eval"&&editorReady&&typeof msg.code==="string")evaluate(msg.code,msg.file);}
-   catch(err){line("Editor message error: "+err,"error");}
- }
-});
-frame.src="wasmacs/app/xterm-atomics-pdump.html?embed=1&options=parent";
-const divider=$("divider"); divider.onpointerdown=e=>{divider.setPointerCapture(e.pointerId);document.body.classList.add("resizing");};
-divider.onpointermove=e=>{if(divider.hasPointerCapture(e.pointerId))document.querySelector(".editor").style.flexBasis=Math.max(25,Math.min(78,100*e.clientX/window.innerWidth))+"%";};
-divider.onpointerup=e=>{document.body.classList.remove("resizing");divider.releasePointerCapture(e.pointerId);};
-divider.onpointercancel=()=>document.body.classList.remove("resizing");
-divider.onkeydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const ed=document.querySelector(".editor");ed.style.flexBasis=Math.max(25,Math.min(78,ed.offsetWidth/window.innerWidth*100+(e.key==="ArrowLeft"?-3:3)))+"%";}};
-$("offline").onclick=async()=>{
- try{
-  if(!navigator.serviceWorker)throw Error("Service workers unavailable");
-  if(navigator.storage?.persist)await navigator.storage.persist();
-  const reg=await navigator.serviceWorker.register("sw.js");
-  const sw=await navigator.serviceWorker.ready;
-  const channel=new MessageChannel();
-  $("offline").disabled=true;
-  channel.port1.onmessage=({data:m})=>{ $("notice").textContent=m.text;if(m.done){$("offline").disabled=false;if(m.ok)$("offline").textContent="Offline cached";}};
-  sw.active.postMessage({type:"cache-all"},[channel.port2]);
- }catch(e){$("notice").textContent=String(e);}
-};
-window.addEventListener("soma:python",e=>{evaluate(e.detail.code,e.detail.file);});
-start();
 
+function showScience() {
+  document.querySelector('[data-view="science"]').click();
+}
+
+function render(figure) {
+  $("empty").hidden = true;
+  const card = document.createElement("article");
+  card.className = "figure-card";
+  const div = document.createElement("div");
+  div.className = "figure";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.textContent = "Remove";
+  remove.setAttribute("aria-label", "Remove " + (figure.layout.title?.text || "figure"));
+  const count = () => {
+    const n = $("figures").querySelectorAll(".figure-card").length;
+    $("plot-count").textContent = n ? n + (n === 1 ? " figure" : " figures") : "No figures";
+    $("empty").hidden = n !== 0;
+  };
+  const observer = new ResizeObserver(() => {
+    if (div.isConnected && div.clientWidth > 0 && div._fullLayout) Plotly.Plots.resize(div).catch(() => {});
+  });
+  remove.onclick = () => {
+    observer.disconnect();
+    Plotly.purge(div);
+    card.remove();
+    count();
+  };
+  card.append(div, remove);
+  $("figures").prepend(card);
+  $("figures").scrollTop = 0;
+  const axis = {gridcolor: "#36404c", zerolinecolor: "#55616f"};
+  const layout = {paper_bgcolor: "#1b222b", plot_bgcolor: "#171d25", font: {color: "#dce5ee"},
+    margin: {l: 48, r: 18, t: 48, b: 40}, autosize: true, height: 305,
+    xaxis: axis, yaxis: axis, scene: {xaxis: axis, yaxis: axis, zaxis: axis}, ...figure.layout};
+  Plotly.newPlot(div, figure.data, layout, {displaylogo: false, scrollZoom: true, responsive: true})
+    .then(() => { if (div.isConnected) observer.observe(div); })
+    .catch(err => { line("Could not draw figure: " + err, "error"); remove.click(); });
+  count();
+}
+
+$("repl").onsubmit = event => {
+  event.preventDefault();
+  const source = code.value;
+  if (!source.trim()) return;
+  if (!submit({type: "eval", code: source, file: "<In [" + (seq + 1) + "]>", line: 1}, source)) return;
+  if (history.at(-1) !== source) history.push(source);
+  historyIndex = history.length;
+  draft = "";
+  code.value = "";
+  code.focus();
+};
+
+function focusEditor() {
+  if (editorReady) frame.contentDocument?.querySelector(".xterm-helper-textarea")?.focus();
+}
+
+code.addEventListener("keydown", event => {
+  if (event.key === "Enter" && event.shiftKey) {
+    event.preventDefault();
+    $("repl").requestSubmit();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    focusEditor();
+  } else if (event.altKey && ["ArrowUp", "ArrowDown"].includes(event.key) && history.length) {
+    event.preventDefault();
+    if (historyIndex === history.length) draft = code.value;
+    const delta = event.key === "ArrowUp" ? -1 : 1;
+    historyIndex = Math.max(0, Math.min(history.length, historyIndex + delta));
+    code.value = history[historyIndex] ?? draft;
+    code.setSelectionRange(code.value.length, code.value.length);
+  }
+});
+$("try-surface").onclick = () => {
+  if (!code.value.trim()) code.value = "u = np.linspace(-3, 3, 80)\nx, y = np.meshgrid(u, u)\nsurface(np.cos(x*x + y*y) / (1 + x*x + y*y), x=u, y=u, title='Wave field')";
+  code.focus();
+};
+$("interrupt").onclick = () => {
+  if (busy && interrupt) {
+    clearEditorQueue();
+    Atomics.store(interrupt, 0, 2);
+    line("Interrupt requested.");
+  }
+};
+$("restart").onclick = () => {
+  if (confirm("Restart Python and clear its variables? Saved editor files are kept.")) start();
+};
+$("export").onclick = () => {
+  if (!latestImage) return;
+  const url = URL.createObjectURL(new Blob([latestImage]));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "soma-workspace.wasifs";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+window.addEventListener("message", async event => {
+  if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
+  const m = event.data;
+  if (m?.type === "wasmacs:options-request") {
+    frame.contentWindow.postMessage({type: "wasmacs:options", extraEvals: ["(soma-open-workbench)"]}, location.origin);
+  } else if (m?.type === "wasmacs:user-image") {
+    latestImage = m.bytes;
+    $("export").disabled = !latestImage;
+  } else if (m?.type === "wasmacs:message") {
+    try {
+      // The Wasmacs terminal has already decoded the UTF-8 OSC payload.
+      const msg = JSON.parse(m.text);
+      if (msg.type === "ready") {
+        editorReady = true;
+        const qualified = msg.doom && msg.module && msg.profile && !msg.evil && msg.forward === "forward-char";
+        const label = qualified ? "Doom " + msg.doom : msg.theme;
+        $("editor-status").textContent = "Emacs " + msg.emacs + " · " + label;
+        $("editor-status").title = "Theme: " + msg.theme + " · C-f: " + msg.forward;
+        $("editor-status").dataset.theme = msg.theme;
+        $("editor-status").dataset.doom = qualified ? msg.doom : "";
+      } else if (msg.type === "eval" && editorReady && typeof msg.code === "string") {
+        const label = msg.file.split("/").pop() + ":" + msg.line + "  ·  " + msg.kind;
+        const message = {type: "eval", code: msg.code, file: msg.file, line: msg.line};
+        if (starting || busy) {
+          editorQueue.push({message, label});
+          status(starting ? "Python starting" : "Python · running");
+        } else {
+          submit(message, label);
+        }
+      } else if (msg.type === "focus-repl") {
+        showScience();
+        code.focus();
+      }
+    } catch (err) {
+      line("Editor message error: " + err, "error");
+    }
+  }
+});
+openWorkspace(frame, () => {
+  editorReady = false;
+  latestImage = null;
+  $("export").disabled = true;
+  $("editor-status").textContent = "Emacs starting";
+  delete $("editor-status").dataset.doom;
+}).catch(error => { $("notice").textContent = error.message; });
+
+const divider = $("divider");
+function sizeEditor(percent) {
+  const size = Math.round(Math.max(25, Math.min(78, percent)));
+  document.querySelector(".editor").style.flexBasis = size + "%";
+  divider.setAttribute("aria-valuenow", size);
+}
+divider.onpointerdown = event => {
+  divider.setPointerCapture(event.pointerId);
+  document.body.classList.add("resizing");
+};
+divider.onpointermove = event => {
+  if (divider.hasPointerCapture(event.pointerId)) sizeEditor(100 * event.clientX / window.innerWidth);
+};
+divider.onlostpointercapture = () => document.body.classList.remove("resizing");
+divider.onkeydown = event => {
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    event.preventDefault();
+    sizeEditor(Number(divider.getAttribute("aria-valuenow")) + (event.key === "ArrowLeft" ? -3 : 3));
+  }
+};
+window.addEventListener("soma:response", event => {
+  submit({type: "response", response: event.detail}, "HTTP " + event.detail.status + " → response");
+});
+start();

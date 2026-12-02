@@ -1,41 +1,17 @@
-# Soma v0 product contract
+# Soma's browser scope
 
-A standalone browser application shipped as static GitHub Pages assets. No
-service to run user code, remote kernels, login, or account state. Chromium
-desktop first; optional extensions only for browser capabilities unavailable to
-ordinary web pages. Keep the source repo independent of Insula Doom.
+Soma ships one static directory. Desktop Chromium is the qualification target. The product includes a GNU Emacs Wasm worker, the upstream Doom core with a frozen single-module profile, a Pyodide CPython worker with NumPy, a persistent REPL for the life of the kernel, interactive plots, and a manual HTTP workbench. Native build toolchains, remote execution and authentication fall outside this release.
 
-## Scientific workbench
+## Editor and computation
 
-GNU Emacs + real minimal Doom profile (full Doom core remains a qualification
-gate, current slice uses actual Doom One theme). Persistent Pyodide CPython /
-NumPy namespace across REPL, region, definition, and buffer evaluations.
-Independent workers, interrupt/restart, visible errors, native browser figures.
-Plotly figure data is the wire contract, not HTML: line, scatter, heatmap,
-surface, scatter3d. No C++/Rust/CUDA toolchains. Editor files persist through
-upstream wasmacs snapshots. Full filesystem interoperability is not yet present.
+The `:tools soma` module supplies Python-mode evaluation and native keybindings. Editor messages pass source, filename, starting line and selection kind into the Python worker. Saved editor files persist in IndexedDB. Python source evaluation shares the interpreter's namespace across editor and REPL commands. Kernel restarts clear variables and the Python virtual filesystem.
 
-## Web workbench
+Line, scatter and heatmap figures use Plotly. Surface and 3D scatter require browser WebGL. Plot data crosses the worker boundary as JSON. Each figure can be explored independently and removed to release browser resources.
 
-Manual HTTP composer with methods, headers, body, timings, status, response
-headers, JSON/text; explicit transfer to Python. Fetch obeys CORS, COEP,
-mixed content, redirects, browser header restrictions. No ambient credentials.
-HAR import from Chrome DevTools gives request metadata, sanitized known secret
-fields, and explicitly reviewed replay. Do not retain raw HAR or automatically
-replay. Redaction is best effort, not a guarantee against secrets in URLs or
-custom headers. User can import an already sanitized HAR. No proxy, TLS bypass,
-extension host privileges or arbitrary tab access in core. Optional follow-up:
-Chrome DevTools panel with opt-in HAR export via chrome.devtools.network.
-No background interception.
+## Web requests
 
-## Required acceptance
+The HTTP composer and Python's asynchronous `http` helper use browser fetch. Access to cross-origin responses depends on the endpoint's CORS headers. Requests are explicit and use the browser's normal transport. Manual HAR import loads request metadata for review. The optional Chrome DevTools panel adds a metadata export command. URL paths and custom headers may still contain sensitive values.
 
-1. Fresh static Pages-compatible hosting, including subpath and service-worker
-   COOP/COEP bootstrap with no custom origin headers.
-2. Actual GNU Emacs runtime and minimal Doom core (not merely a theme).
-3. Real Python state shared between editor and REPL, multiline input,
-   exception recovery, interrupt, 2D and 3D interactive figures.
-4. HTTP composer, CORS failure, JSON-to-Python, HAR review and non-automatic replay.
-5. Verified offline cache, editor file persistence, export, no network on offline reload.
-6. Clearly report incomplete gates.
+## Persistence and hosting
 
+The offline cache is opt-in per origin and project path. A new snapshot becomes active after every file passes SHA-256 verification. Saving source files and provisioning application assets are independent. Removing site data clears both. A static site at a GitHub Pages project subpath is sufficient to run the workbench.

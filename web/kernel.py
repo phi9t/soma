@@ -4,6 +4,8 @@ import contextlib
 import io
 import inspect
 import json
+import linecache
+import textwrap
 import traceback
 import numpy as np
 
@@ -54,13 +56,24 @@ class Lab:
         args={"method":method,"credentials":"omit","redirect":"error","headers":headers or {}}
         if body is not None: args["body"]=body
         return await pyfetch(url,**args)
-    async def run_async(self, source, filename="<repl>"):
+    async def run_async(self, source, filename="<repl>", first_line=1):
         out, err = io.StringIO(), io.StringIO()
         self.figures = []
         result, error = None, None
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                tree=ast.parse(source,filename,"exec")
+                # Preserve editor line numbers in tracebacks, including later calls
+                # to definitions evaluated from a region.
+                lines = textwrap.dedent(source) if first_line > 1 else source
+                offset = first_line - 1
+                padded = "\n" * offset + lines
+                old = linecache.cache.get(filename)
+                previous = list(old[2]) if old and offset else []
+                previous.extend(["\n"] * max(0, offset - len(previous)))
+                update = lines.splitlines(keepends=True)
+                previous[offset:offset + len(update)] = update
+                linecache.cache[filename] = (sum(map(len, previous)), None, previous, filename)
+                tree=ast.parse(padded,filename,"exec")
                 if tree.body and isinstance(tree.body[-1],ast.Expr):
                     prefix=ast.Module(body=tree.body[:-1],type_ignores=[])
                     pending=eval(compile(prefix,filename,"exec",flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT),self.ns)
@@ -74,7 +87,10 @@ class Lab:
                     pending=eval(compile(tree,filename,"exec",flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT),self.ns)
                     if inspect.isawaitable(pending): await pending
         except (Exception,KeyboardInterrupt,SystemExit):
-            error=traceback.format_exc()
+            # Keep the user frame and suppress the evaluator's own frame.
+            import sys
+            exc = sys.exception()
+            error = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__.tb_next))
         return {"stdout":out.getvalue()[:100000],"stderr":err.getvalue()[:100000],
                 "result":None if result is None else result[:100000],"error":error,
                 "figures":self.figures}
@@ -91,6 +107,9 @@ def clean(x):
     return x
 
 lab=Lab()
-async def run_json(source,filename="<repl>"):
-    return json.dumps(clean(await lab.run_async(source,filename)),allow_nan=False)
+def set_http_response(payload):
+    lab.ns["response"] = json.loads(payload)
+
+async def run_json(source, filename="<repl>", first_line=1):
+    return json.dumps(clean(await lab.run_async(source, filename, first_line)), allow_nan=False)
 

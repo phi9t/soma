@@ -27,6 +27,14 @@ class KernelTests(unittest.TestCase):
         self.assertIsNone(r["error"])
         self.assertEqual(r["result"],"5")
         self.assertEqual(self.lab.run("a+1")["result"],"6")
+    def test_editor_traceback_preserves_filename_and_line(self):
+        import asyncio
+        filename = "/home/user/analysis.py"
+        asyncio.run(self.lab.run_async("    def fail():\n        return 1 / 0", filename, 17))
+        error = self.lab.run("fail()")["error"]
+        self.assertIn('File "/home/user/analysis.py", line 18, in fail', error)
+        self.assertIn("return 1 / 0", error)
+
     def test_output(self):
         r=self.lab.run("print('hello'); 3")
         self.assertEqual(r["stdout"],"hello\n");self.assertEqual(r["result"],"3")

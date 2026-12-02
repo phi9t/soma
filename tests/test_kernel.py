@@ -1,0 +1,22 @@
+import importlib.util, pathlib, unittest, json
+spec=importlib.util.spec_from_file_location("kernel",pathlib.Path(__file__).parents[1]/"web/kernel.py")
+kernel=importlib.util.module_from_spec(spec);spec.loader.exec_module(kernel)
+class KernelTests(unittest.TestCase):
+    def setUp(self): self.lab=kernel.Lab()
+    def test_state(self):
+        self.assertIsNone(self.lab.run("a=np.arange(5)")["error"])
+        self.assertEqual(self.lab.run("int(a.sum())")["result"],"10")
+    def test_recovery(self):
+        self.assertIn("ZeroDivisionError",self.lab.run("1/0")["error"])
+        self.assertEqual(self.lab.run("2+3")["result"],"5")
+    def test_plot(self):
+        f=self.lab.run("plot(np.arange(3), np.arange(3)**2)")["figures"][0]
+        self.assertEqual(f["data"][0]["y"],[0,1,4])
+    def test_heatmap_nonfinite(self):
+        result=self.lab.run("heatmap(np.array([[1.,np.nan]]))")
+        self.assertEqual(kernel.clean(result)["figures"][0]["data"][0]["z"],[[1.0,None]])
+    def test_output(self):
+        r=self.lab.run("print('hello'); 3")
+        self.assertEqual(r["stdout"],"hello\n");self.assertEqual(r["result"],"3")
+if __name__=="__main__": unittest.main()
+

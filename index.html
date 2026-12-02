@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Soma — local scientific workbench</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><div class="brand">soma<span>.</span> <small>Scientific workbench</small></div>
+<span id="editor-status">Emacs starting</span><span id="status">Python starting</span>
+<button id="offline">Cache offline</button><button id="export" disabled>Export files</button><button id="restore" disabled>Restore files</button><button id="legacy-export" hidden>Recover earlier files</button><input type="file" id="workspace-file" accept=".wasifs" hidden><button id="interrupt" disabled>Interrupt</button><button id="restart">Restart kernel</button>
+</header>
+<main><section class="editor"><div class="label">EDITOR <span>C-c C-c · run &nbsp; C-c C-f · function &nbsp; C-c C-z · REPL</span></div><iframe title="GNU Emacs" id="editor"></iframe></section>
+<div id="divider" role="separator" aria-label="Editor width" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="78" aria-valuenow="58" tabindex="0"></div>
+<section class="side"><nav class="tabs"><button data-view="science" aria-pressed="true">Python & figures</button><button data-view="web" aria-pressed="false">HTTP / HAR</button></nav><div id="science-pane" class="pane"><section class="console"><div class="label">PYTHON <span>CPython / NumPy · local worker</span></div>
+<div id="output" role="log" aria-live="polite"></div><form id="repl"><label id="prompt" for="code">In [1]</label><textarea id="code" rows="3" spellcheck="false" placeholder="np.arange(5) ** 2"></textarea><button id="run" title="Shift+Enter" disabled>Run</button></form></section>
+<section class="plots"><div class="label">FIGURES <span id="plot-count">No figures</span></div><div id="figures"><div id="empty"><p>Run the editor buffer to plot the sine wave.</p><button type="button" id="try-surface">Try a 3D surface</button></div></div></section></div><section id="web-pane" class="pane" hidden><div class="label">HTTP WORKBENCH <span>Browser fetch · CORS applies</span></div><form id="http-form"><div class="request-line"><select id="http-method" aria-label="HTTP method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select><input id="http-url" type="url" aria-label="Request URL" placeholder="https://api.example.com/data" required></div><label>Headers<textarea id="http-headers" rows="2" placeholder="Accept: application/json"></textarea></label><label>Body<textarea id="http-body" rows="3"></textarea></label><div class="request-line"><button id="http-send">Send</button><button id="http-cancel" type="button" disabled>Cancel</button><button id="http-python" type="button" disabled>Inspect in Python</button></div></form><div class="label">CHROME HAR <span>Local import · review before replay</span></div><div class="har"><input id="http-har" type="file" accept=".har,.json"><select id="http-captures" aria-label="Imported requests"></select><button id="http-load">Load request</button></div><pre id="http-result" role="log">Compose a request or import a sanitized Chrome HAR.</pre></section></section></main>
+<footer><span id="notice">All computation stays inside this tab.</span><span>Shift-Enter · run &nbsp; Alt-↑/↓ · history &nbsp; Esc · editor</span></footer>
+<script src="vendor/plotly.min.js"></script><script type="module" src="bootstrap.js"></script>
+</body></html>
+

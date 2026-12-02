@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib, json, shutil, tarfile, tempfile, urllib.request
 from prepare_emacs import prepare_emacs
 from prepare_doom import prepare_doom
+from prepare_ty import prepare_ty
 
 ROOT = Path(__file__).resolve().parent
 CACHE = ROOT / ".cache"
@@ -95,6 +96,7 @@ def build(dist):
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(lambda j: get(*j), jobs))
     prepare_doom(ROOT, CACHE, dist, get)
+    prepare_ty(ROOT, dist)
     # Snapshot the exact produced asset bytes; wheel checksums come from the upstream lock.
     files = sorted(p for p in dist.rglob("*") if p.is_file() and p.name!="assets.json")
     manifest = [{"path":p.relative_to(dist).as_posix(),

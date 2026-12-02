@@ -1,12 +1,14 @@
 import "./offline.js";
 import {openWorkspace} from "./workspace.js";
 import {setupLayout} from "./layout.js";
+import {setupTy} from "./ty-client.js";
 
 const $ = id => document.getElementById(id);
 const frame = $("editor");
 const output = $("output");
 const code = $("code");
 const layout = setupLayout(frame);
+const ty = setupTy(frame);
 const history = [];
 let historyIndex = 0, draft = "";
 let worker, interrupt, busy = false, ready = false, editorReady = false;
@@ -218,6 +220,8 @@ window.addEventListener("message", async event => {
         $("editor-status").title = "Theme: " + msg.theme + " · C-f: " + msg.forward;
         $("editor-status").dataset.theme = msg.theme;
         $("editor-status").dataset.doom = qualified ? msg.doom : "";
+      } else if (msg.type === "ty-request" && editorReady) {
+        ty.request(msg);
       } else if (msg.type === "eval" && editorReady && typeof msg.code === "string") {
         const label = msg.file.split("/").pop() + ":" + msg.line + "  ·  " + msg.kind;
         const message = {type: "eval", code: msg.code, file: msg.file, line: msg.line};
@@ -238,6 +242,7 @@ window.addEventListener("message", async event => {
   }
 });
 openWorkspace(frame, () => {
+  ty.reset();
   editorReady = false;
   latestImage = null;
   $("export").disabled = true;

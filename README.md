@@ -13,6 +13,39 @@ python3 serve.py
 
 Open <http://localhost:8765/> in desktop Chrome or Chromium. The HTTP server serves static files. All code evaluation and plotting happen in the tab. A completed distribution is about 102 MiB. First startup also needs memory for the decompressed Emacs filesystem and both Wasm runtimes.
 
+## Python language services (experimental)
+
+Soma embeds Astral's real ty WebAssembly engine in a third, independent browser
+worker. The first completion or semantic query loads ty on demand. It mirrors
+the active Python buffer, other open Python buffers, and small saved project
+files under /home/user, and indexes the Python sources and type stubs extracted
+from the exact NumPy wheel used by the execution kernel. Neither editor content
+nor analysis results are sent to a remote service.
+
+| Key | Language service |
+| --- | --- |
+| Type a dotted API prefix | Asynchronous inline completion preview |
+| TAB after a dotted API | Native type-aware Emacs completion |
+| C-c TAB / C-M-i | Request explicit semantic completion |
+| M-. / M-, | Go to definition / return |
+| C-c C-d | Show type and documentation |
+| C-c C-h | Show call signatures |
+| C-c C-k | Show static diagnostics |
+
+Try typing np.linsp or x.resha after x = np.arange(8). The preview is not
+inserted until completion is accepted. Library navigation displays a read-only
+source excerpt, while local project navigation visits the real file. Static
+analysis does not execute Python. Cached offline releases contain the entire
+ty engine and NumPy analysis inputs.
+
+This first adapter uses the upstream ty_wasm API, not the full LSP JSON-RPC
+wire protocol or Eglot. It limits project snapshots to 64 files and 300,000
+characters; additional library packages, auto-import edits, live Flymake
+diagnostics, rename and inlay hints are not enabled. Python REPL variables
+and injected plotting helpers are dynamic and are not automatically treated
+as declared source symbols. The upstream browser artifacts are pinned and
+checksummed; see [engine provenance](third_party/ty/README.md).
+
 ## Arrange your workspace
 
 Choose **Layout** in the toolbar: Side by side, Top / bottom, Three columns, Editor focus, or Results focus. Drag the dividers (or use arrow keys when focused). The editor and console remain live while switching layouts. Use the − and + buttons for the Emacs font (10–24 px); click the size to reset to 14 px. Layout, divider positions and font size are remembered for this site. C-c C-z reveals Python from Editor focus; Esc in Python returns to the editor from Results focus.
@@ -70,6 +103,8 @@ python3 tests/browser_http.py
 python3 tests/browser_offline.py
 python3 tests/browser_home.py
 python3 tests/browser_layout.py
+python3 tests/browser_ty.py
+python3 tests/browser_ty_extended.py
 ```
 
 Set `SOMA_CHROMIUM` to use an existing Chromium binary. The browser suites use disposable profiles and loopback servers. The main suite operates the Emacs terminal, runs NumPy, inspects figures, saves a file, and opens it again offline. The HTTP suite exercises the exporter's Chrome callback contract, then makes real browser requests to a fixture with and without CORS. The offline suite exercises concurrent provisioning, failed updates and cold startup.

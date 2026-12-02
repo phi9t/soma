@@ -68,6 +68,8 @@
 (define-key python-mode-map (kbd "C-c C-f") #'soma-eval-defun)
 (define-key python-mode-map (kbd "C-c C-z") #'soma-focus-repl)
 
+(load "/soma/doom/modules/tools/soma/ty.el" nil t)
+
 (defun soma-open-workbench ()
   "Open the persistent scratch file and report the editor that actually booted."
   (setq default-directory "/home/user/")

@@ -1,0 +1,12 @@
+{
+  "source": "https://github.com/astral-sh/ruff/tree/15b50ae000c4c666d6a8a6129706ed3074c5f965/crates/ty_wasm",
+  "revision": "15b50ae000c4c666d6a8a6129706ed3074c5f965",
+  "upstream_bundle": "https://play.ty.dev/assets/index-DCD-r_3v.js",
+  "upstream_bundle_sha256": "4264a45bfc80938738c269e807a443bc684143f2680f1ac5d62559ca5d07c9a9",
+  "upstream_wasm": "https://play.ty.dev/assets/ty_wasm_bg-VRqSFpmc.wasm",
+  "wasm_sha256": "bdb9a0a327c459bab0ee46a4d03ded78aa10cd3eeaf605298a56e7dd364e24a3",
+  "artifacts": {
+    "ty_wasm.mjs": "995dcf48e058539d523542e9d71e9d499e3e86381e80056927b3fb3d94798622",
+    "ty_wasm_bg.wasm.pack": "46302963d67ed6c4184f06aeacaaeb199f910923426d5ce7893df4b495310158"
+  }
+}

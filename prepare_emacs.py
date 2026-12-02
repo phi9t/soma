@@ -40,6 +40,43 @@ def prepare_emacs(source, dest, revision):
     worker.write_text(script.replace(before, """const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
     const buffer = await new Response(stream).arrayBuffer();"""))
 
+    # Soma's editor typography is a live xterm option, not browser zoom.
+    terminal = dest / "app/src/xterm-emacs-terminal.js"
+    text = terminal.read_text()
+    def replace_once(text, old, new):
+        if text.count(old) != 1:
+            raise ValueError("Review pinned Wasmacs terminal adapter: " + old)
+        return text.replace(old, new)
+    text = replace_once(text, "DEFAULT_XTERM_FONT_SIZE = 20", "DEFAULT_XTERM_FONT_SIZE = 14")
+    text = replace_once(text, "if (!container.isConnected) return currentDimensions;",
+                        "if (!container.isConnected || !container.clientWidth || !container.clientHeight) return currentDimensions;")
+    text = replace_once(text, "    fit,\n    getDimensions()", """    fit,
+    setFontSize(size) {
+      if (!Number.isInteger(size) || size < 10 || size > 24) return;
+      term.options.fontSize = size;
+      container.dataset.somaFontSize = String(size);
+      requestAnimationFrame(fit);
+    },
+    getDimensions()""")
+    terminal.write_text(text)
+    editor = dest / EDITOR
+    text = editor.read_text()
+    text = replace_once(text, "let terminal = null;", "let terminal = null;\nlet somaFontSize = 14;")
+    text = replace_once(text, "terminal = createXtermEmacsTerminal(container, {",
+                        "terminal = createXtermEmacsTerminal(container, {\n    fontSize: somaFontSize,")
+    text = replace_once(text, "  terminal.onData((data)", "  terminal.setFontSize(somaFontSize);\n  terminal.onData((data)")
+    text = replace_once(text, '    if (event.data?.type === "wasmacs:input" &&',
+                        """    if (event.data?.type === "soma:font-size" && Number.isInteger(event.data.fontSize) &&
+        event.data.fontSize >= 10 && event.data.fontSize <= 24) {
+      somaFontSize = event.data.fontSize;
+      terminal?.setFontSize(somaFontSize);
+    }
+    if (event.data?.type === "wasmacs:input" &&""")
+    text = replace_once(text, '    window.removeEventListener("message", onOptions);',
+                        """    window.removeEventListener("message", onOptions);
+    if (Number.isInteger(event.data.fontSize) && event.data.fontSize >= 10 && event.data.fontSize <= 24) somaFontSize = event.data.fontSize;""")
+    editor.write_text(text)
+
     # Upstream uses one origin-wide key. Bind both the iframe and its worker
     # to the app's project path and the restored generation selected at startup.
     for path, depth, key in [(dest / EDITOR, "../../", "WASIFS_KEY"), (worker, "../../../", "USER_WASIFS_KEY")]:

@@ -1,10 +1,12 @@
 import "./offline.js";
 import {openWorkspace} from "./workspace.js";
+import {setupLayout} from "./layout.js";
 
 const $ = id => document.getElementById(id);
 const frame = $("editor");
 const output = $("output");
 const code = $("code");
+const layout = setupLayout(frame);
 const history = [];
 let historyIndex = 0, draft = "";
 let worker, interrupt, busy = false, ready = false, editorReady = false;
@@ -131,7 +133,7 @@ function render(figure) {
   $("figures").scrollTop = 0;
   const axis = {gridcolor: "#36404c", zerolinecolor: "#55616f"};
   const layout = {paper_bgcolor: "#1b222b", plot_bgcolor: "#171d25", font: {color: "#dce5ee"},
-    margin: {l: 48, r: 18, t: 48, b: 40}, autosize: true, height: 305,
+    margin: {l: 48, r: 18, t: 48, b: 40}, autosize: true,
     xaxis: axis, yaxis: axis, scene: {xaxis: axis, yaxis: axis, zaxis: axis}, ...figure.layout};
   Plotly.newPlot(div, figure.data, layout, {displaylogo: false, scrollZoom: true, responsive: true})
     .then(() => { if (div.isConnected) observer.observe(div); })
@@ -152,6 +154,7 @@ $("repl").onsubmit = event => {
 };
 
 function focusEditor() {
+  layout.revealEditor();
   if (editorReady) frame.contentDocument?.querySelector(".xterm-helper-textarea")?.focus();
 }
 
@@ -198,7 +201,7 @@ window.addEventListener("message", async event => {
   if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
   const m = event.data;
   if (m?.type === "wasmacs:options-request") {
-    frame.contentWindow.postMessage({type: "wasmacs:options", extraEvals: ["(soma-open-workbench)"]}, location.origin);
+    frame.contentWindow.postMessage({type: "wasmacs:options", extraEvals: ["(soma-open-workbench)"], fontSize: layout.fontSize()}, location.origin);
   } else if (m?.type === "wasmacs:user-image") {
     latestImage = m.bytes;
     $("export").disabled = !latestImage;
@@ -208,6 +211,7 @@ window.addEventListener("message", async event => {
       const msg = JSON.parse(m.text);
       if (msg.type === "ready") {
         editorReady = true;
+        layout.applyFont();
         const qualified = msg.doom && msg.module && msg.profile && !msg.evil && msg.forward === "forward-char";
         const label = qualified ? "Doom " + msg.doom : msg.theme;
         $("editor-status").textContent = "Emacs " + msg.emacs + " · " + label;
@@ -224,6 +228,7 @@ window.addEventListener("message", async event => {
           submit(message, label);
         }
       } else if (msg.type === "focus-repl") {
+        layout.revealResults();
         showScience();
         code.focus();
       }
@@ -240,26 +245,6 @@ openWorkspace(frame, () => {
   delete $("editor-status").dataset.doom;
 }).catch(error => { $("notice").textContent = error.message; });
 
-const divider = $("divider");
-function sizeEditor(percent) {
-  const size = Math.round(Math.max(25, Math.min(78, percent)));
-  document.querySelector(".editor").style.flexBasis = size + "%";
-  divider.setAttribute("aria-valuenow", size);
-}
-divider.onpointerdown = event => {
-  divider.setPointerCapture(event.pointerId);
-  document.body.classList.add("resizing");
-};
-divider.onpointermove = event => {
-  if (divider.hasPointerCapture(event.pointerId)) sizeEditor(100 * event.clientX / window.innerWidth);
-};
-divider.onlostpointercapture = () => document.body.classList.remove("resizing");
-divider.onkeydown = event => {
-  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-    event.preventDefault();
-    sizeEditor(Number(divider.getAttribute("aria-valuenow")) + (event.key === "ArrowLeft" ? -3 : 3));
-  }
-};
 window.addEventListener("soma:response", event => {
   submit({type: "response", response: event.detail}, "HTTP " + event.detail.status + " → response");
 });

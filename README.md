@@ -13,6 +13,10 @@ python3 serve.py
 
 Open <http://localhost:8765/> in desktop Chrome or Chromium. The HTTP server serves static files. All code evaluation and plotting happen in the tab. A completed distribution is about 102 MiB. First startup also needs memory for the decompressed Emacs filesystem and both Wasm runtimes.
 
+## Arrange your workspace
+
+Choose **Layout** in the toolbar: Side by side, Top / bottom, Three columns, Editor focus, or Results focus. Drag the dividers (or use arrow keys when focused). The editor and console remain live while switching layouts. Use the − and + buttons for the Emacs font (10–24 px); click the size to reset to 14 px. Layout, divider positions and font size are remembered for this site. C-c C-z reveals Python from Editor focus; Esc in Python returns to the editor from Results focus.
+
 ## Take a sine wave from the editor to the REPL
 
 1. In the seeded `experiment.py`, press **C-c C-c**. The REPL displays `(400,)` and the 2D figure appears below it. Hover to inspect points or use the modebar to zoom.
@@ -65,6 +69,7 @@ python3 tests/browser.py
 python3 tests/browser_http.py
 python3 tests/browser_offline.py
 python3 tests/browser_home.py
+python3 tests/browser_layout.py
 ```
 
 Set `SOMA_CHROMIUM` to use an existing Chromium binary. The browser suites use disposable profiles and loopback servers. The main suite operates the Emacs terminal, runs NumPy, inspects figures, saves a file, and opens it again offline. The HTTP suite exercises the exporter's Chrome callback contract, then makes real browser requests to a fixture with and without CORS. The offline suite exercises concurrent provisioning, failed updates and cold startup.

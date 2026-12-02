@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "Soma · DevTools exporter",
+  "version": "0.1.0",
+  "description": "Explicitly export request metadata from the inspected tab for local Soma analysis.",
+  "devtools_page": "devtools.html"
+}

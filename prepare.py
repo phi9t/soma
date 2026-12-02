@@ -67,9 +67,12 @@ def main():
     editor.write_text(html)
     jobs.append(("https://cdn.jsdelivr.net/npm/plotly.js-dist-min@3.1.0/plotly.min.js",
                  DIST / "vendor/plotly.min.js", None))
-    for file in ["doom-themes-base.el","doom-themes.el","themes/doom-one-theme.el"]:
+    for file in ["doom-themes-base.el","doom-themes.el","themes/doom-one-theme.el","LICENSE"]:
         jobs.append(("https://raw.githubusercontent.com/doomemacs/themes/"+DOOM+"/"+file,
                     DIST/"doom"/Path(file).name, None))
+    for pkg, version in [("@xterm/xterm","5.5.0"),("@xterm/addon-fit","0.10.0"),("plotly.js-dist-min","3.1.0")]:
+        jobs.append(("https://cdn.jsdelivr.net/npm/"+pkg+"@"+version+"/LICENSE",
+                     DIST/"vendor"/(pkg.rsplit("/",1)[-1]+".LICENSE"),None))
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(lambda j: get(*j), jobs))
     # Snapshot the exact produced asset bytes; wheel checksums come from the upstream lock.

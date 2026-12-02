@@ -44,6 +44,7 @@ async function request(){
 form.onsubmit=e=>{e.preventDefault();request();};
 $("http-cancel").onclick=()=>active?.abort();
 $("http-python").onclick=()=>{if(lastResponse){
+ document.querySelector('[data-view="science"]').click();
  const payload=JSON.stringify(lastResponse);
  window.dispatchEvent(new CustomEvent("soma:python",{detail:{code:"import json\nresponse = json.loads("+JSON.stringify(payload)+")\nresponse['status']",file:"<http>"}}));
 }};

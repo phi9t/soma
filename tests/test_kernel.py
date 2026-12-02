@@ -15,6 +15,18 @@ class KernelTests(unittest.TestCase):
     def test_heatmap_nonfinite(self):
         result=self.lab.run("heatmap(np.array([[1.,np.nan]]))")
         self.assertEqual(kernel.clean(result)["figures"][0]["data"][0]["z"],[[1.0,None]])
+    def test_surface(self):
+        r=self.lab.run("surface(np.arange(9).reshape(3,3))")
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["figures"][0]["data"][0]["type"],"surface")
+    def test_scatter3d(self):
+        r=self.lab.run("a=np.arange(3); scatter3d(a,a*a,a+1)")
+        self.assertEqual(r["figures"][0]["data"][0]["z"],[1,2,3])
+    def test_async_state(self):
+        r=self.lab.run("import asyncio\nawait asyncio.sleep(0)\na = 5\na")
+        self.assertIsNone(r["error"])
+        self.assertEqual(r["result"],"5")
+        self.assertEqual(self.lab.run("a+1")["result"],"6")
     def test_output(self):
         r=self.lab.run("print('hello'); 3")
         self.assertEqual(r["stdout"],"hello\n");self.assertEqual(r["result"],"3")

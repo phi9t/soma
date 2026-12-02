@@ -1,5 +1,6 @@
-const PREFIX="soma-assets-";
 const root=new URL("./",self.location.href);
+const PREFIX="soma-assets-"+root.pathname+"-";
+const marker=new URL(".soma-cache-complete",root);
 const local=u=>u.origin===root.origin && u.pathname.startsWith(root.pathname);
 function isolated(r){
   if(!r||r.type==="opaque"||r.status===0)return r;
@@ -13,7 +14,8 @@ self.addEventListener("install",e=>e.waitUntil(self.skipWaiting()));
 self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
 async function activeCache(){
   const keys=(await caches.keys()).filter(x=>x.startsWith(PREFIX)&&x.endsWith("-ready"));
-  return keys.length?await caches.open(keys.at(-1)):null;
+  for(const name of keys.reverse()){const cache=await caches.open(name);if(await cache.match(marker))return cache;}
+  return null;
 }
 self.addEventListener("message",e=>{
  if(e.data?.type!=="cache-all")return;
@@ -40,6 +42,7 @@ self.addEventListener("message",e=>{
    await cache.put(new URL("assets.json",root),new Response(JSON.stringify(manifest)));
    const ready=PREFIX+digest+"-ready", dest=await caches.open(ready);
    for(const req of await cache.keys())await dest.put(req,await cache.match(req));
+   await dest.put(marker,new Response("complete"));
    // Keep the old complete cache until the new cache is fully copied.
    for(const name of await caches.keys())if(name.startsWith(PREFIX)&&name!==ready)await caches.delete(name);
    port.postMessage({done:true,ok:true,text:"Offline assets verified and cached."});

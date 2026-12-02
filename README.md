@@ -66,3 +66,6 @@ qualification. A missing browser is not a passing acceptance test.
 
 
 See [scope](docs/SCOPE.md) for the web workbench and explicit acceptance gates.
+
+Optional Chrome DevTools export: see [chrome/README.md](chrome/README.md).
+Full Doom is tracked in [docs/DOOM.md](docs/DOOM.md).

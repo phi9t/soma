@@ -12,7 +12,7 @@ class Lab:
         self.figures = []
         self.ns = {"__name__":"__main__", "np":np,
                    "plot":self.plot, "scatter":self.scatter, "heatmap":self.heatmap,
-                   "surface":self.surface, "scatter3d":self.scatter3d}
+                   "surface":self.surface, "scatter3d":self.scatter3d, "http":self.http}
     def trace(self, x, y, mode, title):
         x, y = np.asarray(x), np.asarray(y)
         if x.ndim != 1 or y.ndim != 1 or len(x) != len(y):
@@ -44,6 +44,16 @@ class Lab:
         self.figures.append({"data":[{"type":"scatter3d","mode":mode,
                             **dict(zip(("x","y","z"),[v.tolist() for v in a]))}],
                              "layout":{"title":{"text":str(title)}}})
+    async def http(self, url, method="GET", headers=None, body=None):
+        """Browser fetch: explicit requests only; browser CORS still applies."""
+        from pyodide.http import pyfetch
+        from urllib.parse import urlparse
+        parsed=urlparse(url)
+        if parsed.scheme not in ("http","https") or parsed.username or parsed.password:
+            raise ValueError("Use HTTP(S) URL without embedded credentials")
+        args={"method":method,"credentials":"omit","redirect":"error","headers":headers or {}}
+        if body is not None: args["body"]=body
+        return await pyfetch(url,**args)
     async def run_async(self, source, filename="<repl>"):
         out, err = io.StringIO(), io.StringIO()
         self.figures = []

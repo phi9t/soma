@@ -11,7 +11,7 @@
 const DEFAULT_TERMINAL_DIMENSIONS = Object.freeze({ cols: 80, rows: 24 });
 const MIN_TERMINAL_COLS = 20;
 const MIN_TERMINAL_ROWS = 3;
-export const DEFAULT_XTERM_FONT_SIZE = 20;
+export const DEFAULT_XTERM_FONT_SIZE = 14;
 const FALLBACK_XTERM_THEME = Object.freeze({
   background: "#1e1e1e",
   foreground: "#d4d4d4",
@@ -148,7 +148,7 @@ export function createXtermEmacsTerminal(container, options = {}) {
     if (typeof options.onResize === "function") options.onResize(next);
   };
   const fit = () => {
-    if (!container.isConnected) return currentDimensions;
+    if (!container.isConnected || !container.clientWidth || !container.clientHeight) return currentDimensions;
     if (fitAddon) {
       fitAddon.fit();
       notifyResize({ cols: term.cols, rows: term.rows });
@@ -201,6 +201,12 @@ export function createXtermEmacsTerminal(container, options = {}) {
       dataHandler = handler;
     },
     fit,
+    setFontSize(size) {
+      if (!Number.isInteger(size) || size < 10 || size > 24) return;
+      term.options.fontSize = size;
+      container.dataset.somaFontSize = String(size);
+      requestAnimationFrame(fit);
+    },
     getDimensions() {
       return currentDimensions;
     },

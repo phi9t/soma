@@ -228,6 +228,7 @@ async function loadBundledPdmp() {
 
 // ── xterm setup ─────────────────────────────────────────────────
 let terminal = null;
+let somaFontSize = 14;
 let inputSAB  = null;
 let terminalSizeSAB = null;
 let emacsWorker = null;
@@ -545,6 +546,7 @@ function scheduleTerminalSizePublish(size) {
 function initTerminal() {
   if (terminal) return;
   terminal = createXtermEmacsTerminal(container, {
+    fontSize: somaFontSize,
     onResize(size) {
       scheduleTerminalSizePublish(size);
       addLog("info", `resize: ${size.cols}x${size.rows}`);
@@ -556,6 +558,7 @@ function initTerminal() {
       }
     },
   });
+  terminal.setFontSize(somaFontSize);
   terminal.onData((data) => sendInputToEmacs(xtermDataToBytes(data)));
   lastTerminalSize = terminal.getDimensions();
 }
@@ -869,6 +872,11 @@ if (pageParams.get("embed") === "1") {
   document.body.classList.add("embedded");
   window.addEventListener("message", (event) => {
     if (event.origin !== location.origin || event.source !== window.parent) return;
+    if (event.data?.type === "soma:font-size" && Number.isInteger(event.data.fontSize) &&
+        event.data.fontSize >= 10 && event.data.fontSize <= 24) {
+      somaFontSize = event.data.fontSize;
+      terminal?.setFontSize(somaFontSize);
+    }
     if (event.data?.type === "wasmacs:input" && Array.isArray(event.data.bytes)) sendInputToEmacs(event.data.bytes);
   });
 }
@@ -879,6 +887,7 @@ function startWithParentOptions() {
     if (event.origin !== location.origin || event.source !== window.parent) return;
     if (event.data?.type !== "wasmacs:options") return;
     window.removeEventListener("message", onOptions);
+    if (Number.isInteger(event.data.fontSize) && event.data.fontSize >= 10 && event.data.fontSize <= 24) somaFontSize = event.data.fontSize;
     for (const form of event.data.extraEvals || []) {
       if (typeof form === "string" && form.length > 0) debugBootOptions.extraEvals.push(form);
     }

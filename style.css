@@ -15,3 +15,40 @@ button:focus-visible,[tabindex]:focus-visible{outline:2px solid #88c9e8;outline-
 .figure-card .figure{margin:0;border:0}.figure-card>button{font-size:11px;margin-left:8px;background:transparent}
 #empty{padding:8px 4px;color:#a1b0c1}#empty p{margin:0 0 10px}
 @media(max-width:700px){body{min-height:680px}header{gap:6px;padding:6px 10px}.brand{font-size:18px}.editor{flex-basis:41%}.label{padding:5px 8px}footer{flex-wrap:wrap;gap:3px}.console{flex:1.25}.side{min-height:0}#repl{padding:4px}#output,#figures{padding:6px}.tabs{padding:3px}}
+
+/* Layout changes resize the existing iframe and plots, never remount runtimes. */
+.layout-controls,.font-controls{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.layout-controls label{font-size:11px;color:#a7b5ca}
+.layout-controls select{font:12px system-ui;padding:5px 7px}
+.font-controls{gap:0;border:1px solid #49546a;border-radius:5px;overflow:hidden}
+.font-controls button{border:0;border-radius:0;padding:5px 8px;background:#252c39;min-width:28px}
+.font-controls button+button{border-left:1px solid #49546a}
+#font-value{color:#e1e6ef;font:12px ui-monospace,monospace}
+main{position:relative;--editor-share:58%;--console-share:50%}
+main .editor{flex:0 0 var(--editor-share);min-width:0;min-height:0}
+main[data-layout=stack]{flex-direction:column}
+main[data-layout=stack] #divider{width:auto;height:6px;cursor:row-resize}
+main[data-layout=editor] .side,main[data-layout=editor] #divider,
+main[data-layout=results] .editor,main[data-layout=results] #divider{display:none}
+main[data-layout=editor] .editor{flex:1}
+main[data-layout=results] .side{flex:1}
+#science-pane .console{flex:0 0 var(--console-share);border:0}
+#science-divider{flex:0 0 5px;background:#343c4a;cursor:row-resize;touch-action:none}
+#divider:hover,#science-divider:hover,#divider:focus-visible,#science-divider:focus-visible{background:#79b9f4}
+main[data-layout=columns] #science-pane,main[data-layout=results] #science-pane{flex-direction:row}
+main[data-layout=columns] #science-divider,main[data-layout=results] #science-divider{cursor:col-resize}
+main[data-layout=columns] .side,main[data-layout=results] .side{min-width:0}
+.figure-card .figure{height:clamp(260px,35vh,440px)}
+main[data-layout=results] .figure-card .figure{height:clamp(320px,60vh,700px)}
+#output .result{max-height:240px;overflow:auto;scrollbar-width:thin}
+@media(max-width:1000px){.brand small{display:none}header{gap:7px;padding:8px 10px}}
+@media(max-width:700px){
+ main:not([data-layout=editor]):not([data-layout=results]){flex-direction:column}
+ main #divider{display:block;width:auto;height:6px;cursor:row-resize}
+ main[data-layout=columns] #science-pane,main[data-layout=results] #science-pane{flex-direction:column}
+ main[data-layout=columns] #science-divider,main[data-layout=results] #science-divider{cursor:row-resize}
+ .layout-controls{gap:4px}
+ .editor .label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+#science-pane .console,#science-pane .plots{min-width:0;overflow:hidden}
+#science-pane .console #repl{flex-shrink:0}

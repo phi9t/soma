@@ -11,7 +11,42 @@
 <div id="divider" role="separator" aria-label="Editor width" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="78" aria-valuenow="58" tabindex="0"></div>
 <section class="side"><nav class="tabs"><button data-view="science" aria-pressed="true">Python & figures</button><button data-view="web" aria-pressed="false">HTTP / HAR</button></nav><div id="science-pane" class="pane"><section class="console"><div class="label">PYTHON <span>CPython / NumPy · local worker</span></div>
 <div id="output" role="log" aria-live="polite"></div><form id="repl"><label id="prompt" for="code">In [1]</label><textarea id="code" rows="3" spellcheck="false" placeholder="np.arange(5) ** 2"></textarea><button id="run" title="Shift+Enter" disabled>Run</button></form></section><div id="science-divider" role="separator" aria-label="Python and figures split" aria-orientation="horizontal" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" tabindex="0"></div>
-<section class="plots"><div class="label">FIGURES <span id="plot-count">No figures</span></div><div id="figures"><div id="empty"><p>Run the editor buffer to plot the sine wave.</p><button type="button" id="try-surface">Try a 3D surface</button></div></div></section></div><section id="web-pane" class="pane" hidden><div class="label">HTTP WORKBENCH <span>Browser fetch · CORS applies</span></div><form id="http-form"><div class="request-line"><select id="http-method" aria-label="HTTP method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select><input id="http-url" type="url" aria-label="Request URL" placeholder="https://api.example.com/data" required></div><label>Headers<textarea id="http-headers" rows="2" placeholder="Accept: application/json"></textarea></label><label>Body<textarea id="http-body" rows="3"></textarea></label><div class="request-line"><button id="http-send">Send</button><button id="http-cancel" type="button" disabled>Cancel</button><button id="http-python" type="button" disabled>Inspect in Python</button></div></form><div class="label">CHROME HAR <span>Local import · review before replay</span></div><div class="har"><input id="http-har" type="file" accept=".har,.json"><select id="http-captures" aria-label="Imported requests"></select><button id="http-load">Load request</button></div><pre id="http-result" role="log">Compose a request or import a sanitized Chrome HAR.</pre></section></section></main>
+<section class="plots"><div class="label">FIGURES <span id="plot-count">No figures</span></div><div id="figures"><div id="empty"><p>Run the editor buffer to plot the sine wave.</p><button type="button" id="try-surface">Try a 3D surface</button></div></div></section></div><section id="web-pane" class="pane" hidden>
+  <div class="label">HTTP WORKBENCH <span>Browser fetch · CORS applies</span></div>
+  <form id="http-form" autocomplete="off">
+    <div class="request-line">
+      <select id="http-method" aria-label="HTTP method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option><option>HEAD</option><option>OPTIONS</option></select>
+      <input id="http-url" type="url" aria-label="Request URL" placeholder="https://api.example.com/data" required>
+    </div>
+    <label>Headers<textarea id="http-headers" rows="2" placeholder="Accept: application/json"></textarea></label>
+    <label>Body<textarea id="http-body" rows="2"></textarea></label>
+    <div class="request-line"><button id="http-send">Send</button><button id="http-cancel" type="button" disabled>Cancel</button></div>
+  </form>
+  <div class="label">HISTORY <span>Latest 20 requests</span></div>
+  <div class="http-controls">
+    <select id="http-history" aria-label="Request history"></select>
+    <div class="request-line"><button id="http-reuse" disabled>Load in composer</button><button id="http-clear" disabled>Clear history</button></div>
+    <label><input id="http-remember" type="checkbox"> Keep method, origin, path and status after reload</label>
+  </div>
+  <div class="label">RESPONSE <span id="http-summary" role="status"></span></div>
+  <div class="http-controls">
+    <div class="http-views" role="group" aria-label="Response view">
+      <button data-http-view="raw" aria-pressed="true">Raw</button>
+      <button data-http-view="tree" aria-pressed="false" disabled>JSON tree</button>
+      <button data-http-view="schema" aria-pressed="false" disabled>Schema</button>
+      <button data-http-view="diff" aria-pressed="false" disabled>Diff</button>
+    </div>
+    <label id="http-baseline-label" hidden><span id="http-baseline-caption">Compare from</span> <select id="http-baseline"></select></label>
+    <button id="http-python" disabled>Inspect in Python</button>
+  </div>
+  <div id="http-notice" role="status"></div>
+  <pre id="http-result">Send a request to inspect its response.</pre>
+  <div id="http-tree" hidden aria-label="JSON response tree"></div>
+  <details id="http-har-panel"><summary>Chrome HAR import</summary><div class="har">
+    <input id="http-har" type="file" aria-label="Chrome HAR file" accept=".har,.json">
+    <select id="http-captures" aria-label="Imported requests"></select><button id="http-load">Load request</button>
+  </div></details>
+</section></section></main>
 <footer><span id="notice">All computation stays inside this tab.</span><span>Shift-Enter · run &nbsp; Alt-↑/↓ · history &nbsp; Esc · editor</span></footer>
 <script src="vendor/plotly.min.js"></script><script type="module" src="bootstrap.js"></script>
 </body></html>

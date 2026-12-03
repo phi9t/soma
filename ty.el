@@ -6,7 +6,6 @@
 (defvar soma-ty--sequence 0)
 (defvar soma-ty--pending (make-hash-table :test #'eql))
 (defvar-local soma-ty--completion-cache nil)
-(defconst soma-ty--end "\e[7778~")
 (defconst soma-ty--root "/home/user/")
 
 (defun soma-ty--path-p (path)
@@ -15,44 +14,47 @@
        (string-match-p "\\.pyi?\\'" path)
        (not (file-remote-p path))))
 
-(defun soma-ty--snapshot ()
-  "Bounded snapshot of active and open Python buffers, plus saved project files."
-  (let ((files nil) (seen (make-hash-table :test #'equal))
-        (budget 300000) (count 0))
-    (cl-labels ((add (path contents)
-                  (when (and (soma-ty--path-p path)
-                             (not (gethash path seen))
-                             (< count 64)
-                             (<= (length contents) budget))
-                    (puthash path t seen)
-                    (cl-incf count)
-                    (cl-decf budget (length contents))
-                    (push (list :path path :text contents) files)))
-                (from-buffer (buf)
-                  (with-current-buffer buf
-                    (when (soma-ty--path-p buffer-file-name)
-                      (save-restriction
-                        (widen)
-                        (add buffer-file-name
-                             (buffer-substring-no-properties (point-min) (point-max))))))))
+(defun soma-ty--snapshot (&optional require-complete)
+  "Collect open buffers and saved project sources, within the analysis budget."
+  (let ((seen (make-hash-table :test #'equal))
+        (budget 300000) (count 0) files incomplete)
+    (cl-labels
+        ((add (path contents)
+           (unless (gethash path seen)
+             (if (or (>= count 64) (> (length contents) budget))
+                 (setq incomplete t)
+               (puthash path t seen)
+               (cl-incf count)
+               (cl-decf budget (length contents))
+               (push (list :path path :text contents) files))))
+         (from-buffer (buf)
+           (with-current-buffer buf
+             (when (soma-ty--path-p buffer-file-name)
+               (save-restriction
+                 (widen)
+                 (add buffer-file-name (buffer-substring-no-properties (point-min) (point-max))))))))
       (from-buffer (current-buffer))
       (unless files (user-error "Open a Python file under /home/user (maximum 300k characters)"))
       (dolist (buf (buffer-list)) (from-buffer buf))
       (let ((dirs (list soma-ty--root)) (visited 0))
-        (while (and dirs (< count 64) (> budget 0) (< visited 128))
+        (while (and dirs (< visited 128) (< count 64) (> budget 0))
           (let ((dir (pop dirs)))
             (cl-incf visited)
-            (dolist (path (ignore-errors (directory-files dir t)))
-              (unless (string-prefix-p "." (file-name-nondirectory path))
-                (cond ((file-symlink-p path) nil)
-                      ((file-directory-p path) (push path dirs))
-                      ((and (soma-ty--path-p path) (not (gethash path seen))
-                            (< count 64) (file-regular-p path)
-                            (<= (file-attribute-size (file-attributes path)) (min budget 64000)))
-                       (with-temp-buffer
-                         (insert-file-contents path)
-                         (add path (buffer-string)))))))))))
+            (dolist (path (directory-files dir t directory-files-no-dot-files-regexp))
+              (unless (or (string-prefix-p "." (file-name-nondirectory path)) (file-symlink-p path))
+                (cond
+                 ((file-directory-p path) (push path dirs))
+                 ((and (soma-ty--path-p path) (not (gethash path seen)) (file-regular-p path))
+                  (if (> (file-attribute-size (file-attributes path)) (min budget 64000))
+                      (setq incomplete t)
+                    (with-temp-buffer
+                      (insert-file-contents path)
+                      (add path (buffer-string))))))))))
+        (when dirs (setq incomplete t))))
+    (when (and require-complete incomplete)
+      (user-error "Project exceeds the ty snapshot limit; rename needs the entire project"))
     (vconcat (nreverse files))))
+
 
 (defun soma-ty--position (line column)
   "Return buffer position for ty's one-based Unicode code-point coordinates."
@@ -63,51 +65,31 @@
       (forward-line (max 0 (1- line)))
       (min (line-end-position) (+ (point) (max 0 (1- column)))))))
 
-(defun soma-ty--request (operation callback &optional prefix ignore-point quiet)
+(defun soma-ty--request (operation callback &optional prefix ignore-point quiet params snapshot on-error)
   (unless (soma-ty--path-p buffer-file-name)
     (user-error "Save the Python file under /home/user first"))
   (let* ((id (cl-incf soma-ty--sequence))
          (buf (current-buffer)) (tick (buffer-chars-modified-tick)) (pos (point))
          (line (line-number-at-pos nil t))
          (column (1+ (- (point) (line-beginning-position))))
-         (files (soma-ty--snapshot)))
+         (files (or snapshot (soma-ty--snapshot))))
     (maphash (lambda (key item)
                (when (and (eq buf (plist-get item :buffer))
-                          (equal operation (plist-get item :operation)))
+                          (equal operation (plist-get item :operation))
+                          (eq quiet (plist-get item :quiet)))
                  (remhash key soma-ty--pending)))
              soma-ty--pending)
     (puthash id (list :buffer buf :tick tick :point pos :ignore-point ignore-point
-                      :operation operation :callback callback) soma-ty--pending)
+                      :operation operation :callback callback :on-error on-error :quiet quiet) soma-ty--pending)
     (run-at-time 30 nil
                  (lambda () (when (gethash id soma-ty--pending)
                               (remhash id soma-ty--pending)
-                              (message "ty: request expired"))))
-    (soma--send (list :type "ty-request" :id id :operation operation
+                              (if on-error (funcall on-error "Request expired")
+                                (unless quiet (message "ty: request expired"))))))
+    (soma--send (append (list :type "ty-request" :id id :operation operation
                       :path buffer-file-name :files files :line line :column column
-                      :prefix (or prefix "")))
+                      :prefix (or prefix "")) params))
     (unless (or ignore-point quiet) (message "ty: %s…" operation))))
-
-(defun soma-ty--read-message (_prompt)
-  "Decode a bounded data-only response frame from the local page."
-  (condition-case nil
-      (with-temp-buffer
-        (set-buffer-multibyte nil)
-        (let ((done nil) (n (length soma-ty--end)))
-          (while (not done)
-            (let ((ch (read-event nil nil 5)))
-              (unless (and (characterp ch) (< (buffer-size) 26000))
-                (error "Incomplete ty response"))
-              (insert ch)
-              (when (and (>= (buffer-size) n)
-                         (string= soma-ty--end (buffer-substring (- (point) n) (point))))
-                (delete-region (- (point) n) (point))
-                (setq done t)))))
-        (vector (list 'soma-ty-message
-                      (json-parse-string (decode-coding-string
-                                         (base64-decode-string (buffer-string)) 'utf-8)
-                                         :object-type 'plist :array-type 'list
-                                         :null-object nil :false-object nil))))
-    (error [])))
 
 (defun soma-ty--handle-message (event)
   (interactive "e")
@@ -123,10 +105,10 @@
           (with-current-buffer buf
             (when (= (buffer-chars-modified-tick) (plist-get req :tick))
               (if-let ((err (plist-get msg :error)))
-                  (message "ty: %s" err)
+                  (if-let ((handler (plist-get req :on-error))) (funcall handler err)
+                    (message "ty: %s" err))
                 (funcall (plist-get req :callback) (plist-get msg :result))))))))))
-(define-key input-decode-map "\e[7777~" #'soma-ty--read-message)
-(global-set-key [soma-ty-message] #'soma-ty--handle-message)
+(soma-editor-bind "ty-response" 'soma-ty-message #'soma-ty--handle-message soma-ty--pending)
 
 (defun soma-ty--completion-data (beg end candidates)
   (let* ((names (delete-dups (mapcar (lambda (c) (plist-get c :name)) candidates)))
@@ -293,7 +275,238 @@
               (run-with-idle-timer 0.25 nil #'soma-ty--preview-request
                                   (current-buffer) (buffer-chars-modified-tick) (point)))))))
 
+(require 'eldoc)
+(require 'flymake)
+
+(defun soma-ty--coordinate (point)
+  (save-excursion
+    (goto-char point)
+    (list :line (line-number-at-pos nil t)
+          :column (1+ (- point (line-beginning-position))))))
+
+(defun soma-ty--point (coordinate)
+  (let ((line (plist-get coordinate :line)) (column (plist-get coordinate :column)))
+    (unless (and (integerp line) (> line 0) (integerp column) (> column 0))
+      (error "Invalid source position from ty"))
+    (let ((point (soma-ty--position line column)))
+      (unless (equal coordinate (soma-ty--coordinate point))
+        (error "Source range no longer matches the buffer"))
+      point)))
+
+(defun soma-ty--flymake (report &rest _)
+  (if (not (soma-ty--path-p buffer-file-name)) (funcall report nil)
+    (soma-ty--request
+     "diagnostics"
+     (lambda (diagnostics)
+       (save-restriction
+         (widen)
+         (funcall report
+                  (mapcar
+                   (lambda (item)
+                     (let* ((range (plist-get item :range))
+                            (beg (soma-ty--point (plist-get range :start)))
+                            (end (soma-ty--point (plist-get range :end))))
+                       (flymake-make-diagnostic
+                        (current-buffer) beg end
+                        (pcase (plist-get item :severity)
+                          ((or 2 3) :error) (1 :warning) (_ :note))
+                        (format "[%s] %s" (plist-get item :id) (plist-get item :message)))))
+                   diagnostics))))
+     nil t t nil nil (lambda (_) (funcall report nil)))))
+
+(defvar-local soma-ty--eldoc-key nil)
+(defvar-local soma-ty--eldoc-text nil)
+
+(defun soma-ty--eldoc (callback &rest _)
+  "Show the active signature in the echo area when point is inside a call."
+  (when (and (soma-ty--path-p buffer-file-name)
+             (not (active-minibuffer-window))
+             (let ((state (syntax-ppss)))
+               (and (not (nth 8 state)) (nth 1 state)
+                    (eq (char-after (nth 1 state)) ?\())))
+    (let ((key (cons (point) (buffer-chars-modified-tick))))
+      (if (equal key soma-ty--eldoc-key)
+          (when soma-ty--eldoc-text (funcall callback soma-ty--eldoc-text))
+        (setq soma-ty--eldoc-key key soma-ty--eldoc-text nil)
+        (soma-ty--request
+         "signatureDetails"
+         (lambda (help)
+           (when-let* ((sig (nth (or (plist-get help :activeSignature) 0)
+                                 (plist-get help :signatures)))
+                       (label (plist-get sig :label)))
+             (when-let* ((index (plist-get sig :activeParameter))
+                         (parameter (nth index (plist-get sig :parameters)))
+                         (name (plist-get parameter :label))
+                         (start (string-match (regexp-quote name) label)))
+               (add-face-text-property start (+ start (length name)) 'eldoc-highlight-function-argument nil label))
+             (setq soma-ty--eldoc-text label)
+             (funcall callback label)))
+         nil nil t)
+        t))))
+
+(defun soma-ty--apply-edits (edits snapshot)
+  "Apply all project EDITS to matching source buffers as one change group."
+  (let ((by-file (make-hash-table :test #'equal)) group prepared committed)
+    (dolist (edit edits)
+      (push edit (gethash (plist-get edit :path) by-file)))
+    (maphash
+     (lambda (path changes)
+       (let ((doc (cl-find path snapshot :test #'equal :key (lambda (d) (plist-get d :path)))))
+         (unless (and doc (soma-ty--path-p path))
+           (user-error "ty requested an edit outside the analyzed project"))
+         (let ((buf (or (find-buffer-visiting path)
+                        (and (file-exists-p path) (find-file-noselect path)))))
+           (unless buf (user-error "File disappeared while ty was working: %s" path))
+           (with-current-buffer buf
+             (save-restriction
+               (widen)
+               (when (or buffer-read-only (not (verify-visited-file-modtime buf))
+                         (not (equal (buffer-substring-no-properties (point-min) (point-max))
+                                     (plist-get doc :text))))
+                 (user-error "Source changed or became read-only: %s. Retry the edit" path))
+               (let ((spans
+                      (mapcar (lambda (edit)
+                                (let ((range (plist-get edit :range)))
+                                  (list (soma-ty--point (plist-get range :start))
+                                        (soma-ty--point (plist-get range :end))
+                                        (plist-get edit :text)))) changes))
+                     (limit (point-max)))
+                 ;; Replace text before inserting at the same starting point.
+                 (setq spans (sort spans (lambda (a b) (if (= (car a) (car b))
+                                                         (> (cadr a) (cadr b)) (> (car a) (car b))))))
+                 (dolist (span spans)
+                   (unless (<= (car span) (cadr span) limit) (error "Overlapping ty edits"))
+                   (setq limit (car span)))
+                 (push (cons buf spans) prepared)
+                 (setq group (nconc group (prepare-change-group buf)))))))))
+     by-file)
+    (unwind-protect
+        (progn
+          (activate-change-group group)
+          (dolist (item prepared)
+            (with-current-buffer (car item)
+              (save-restriction
+                (widen)
+                (save-excursion
+                  (dolist (span (cdr item))
+                    (goto-char (car span))
+                    (delete-region (car span) (cadr span))
+                    (insert (nth 2 span)))))))
+          (setq committed t))
+      (if committed (accept-change-group group) (cancel-change-group group)))
+    (hash-table-count by-file)))
+
+(defun soma-ty-rename (name)
+  "Rename the Python symbol at point across the analyzed project.
+All affected buffers remain available for inspection, saving and undo."
+  (interactive (list (read-string "Rename Python symbol to: " nil nil (thing-at-point 'symbol t))))
+  (let ((snapshot (soma-ty--snapshot t)))
+    (soma-ty--request
+     "rename"
+     (lambda (edits)
+       (if (null edits) (message "ty: no rename available at point")
+         (let ((paths (delete-dups (mapcar (lambda (edit) (plist-get edit :path)) edits))))
+           (when (or (not (cdr paths))
+                     (y-or-n-p (format "Rename %d references across %s? " (length edits)
+                                       (mapconcat #'file-name-nondirectory paths ", "))))
+             (let ((current (soma-ty--snapshot t)))
+               (unless (and (= (length current) (length snapshot))
+                            (cl-every (lambda (doc) (cl-find doc current :test #'equal)) snapshot))
+                 (user-error "Project source changed while ty was preparing this rename; retry")))
+             (let ((count (soma-ty--apply-edits edits snapshot)))
+               (message "ty: renamed %d occurrences in %d buffer%s; C-x s to save"
+                        (length edits) count (if (= count 1) "" "s")))))))
+     nil nil nil (list :newName name) snapshot)))
+
+(defun soma-ty-auto-import ()
+  "Complete the identifier at point and apply ty's suggested import."
+  (interactive)
+  (let* ((end (point)) (beg (car (soma-ty--bounds)))
+         (prefix (buffer-substring-no-properties beg end))
+         (snapshot (soma-ty--snapshot)) (path buffer-file-name))
+    (when (or (= beg end) (eq (char-before beg) ?.) (nth 8 (syntax-ppss)))
+      (user-error "Place point at the end of an unqualified Python name"))
+    (soma-ty--request
+     "autoImport"
+     (lambda (items)
+       (if (null items) (message "ty: no import matches %s" prefix)
+         (let* ((choices (mapcar (lambda (item)
+                                   (cons (format "%s — %s" (plist-get item :name)
+                                                 (plist-get item :module)) item)) items))
+                (choice (if (cdr choices)
+                            (assoc (completing-read "Import: " choices nil t) choices)
+                          (car choices)))
+                (item (cdr choice))
+                (edits (mapcar (lambda (edit) (plist-put edit :path path)) (plist-get item :edits))))
+           (push (list :path path :range (list :start (soma-ty--coordinate beg)
+                                               :end (soma-ty--coordinate end))
+                       :text (plist-get item :name)) edits)
+           (soma-ty--apply-edits edits snapshot)
+           (message "ty: imported %s from %s" (plist-get item :name) (plist-get item :module)))))
+     prefix nil nil nil snapshot)))
+
+(defvar-local soma-ty--inlays nil)
+(defvar-local soma-ty--inlay-timer nil)
+(defvar-local soma-ty--inlay-key nil)
+(defvar soma-ty-inlay-mode)
+
+(defun soma-ty--clear-inlays ()
+  (mapc #'delete-overlay soma-ty--inlays)
+  (setq soma-ty--inlays nil)
+  (when (timerp soma-ty--inlay-timer) (cancel-timer soma-ty--inlay-timer))
+  (setq soma-ty--inlay-timer nil soma-ty--inlay-key nil))
+
+(defun soma-ty--refresh-inlays (buf)
+  (when-let* ((live (buffer-live-p buf)) (win (get-buffer-window buf t)))
+    (with-current-buffer buf
+      (when (and soma-ty-inlay-mode (soma-ty--path-p buffer-file-name))
+        (let* ((start (window-start win)) (end (or (window-end win t) (point-max)))
+               (key (list start end (buffer-chars-modified-tick))))
+          (unless (equal key soma-ty--inlay-key)
+            (setq soma-ty--inlay-key key)
+            (soma-ty--request
+             "inlayHints"
+             (lambda (hints)
+               (when (and soma-ty-inlay-mode (equal soma-ty--inlay-key key))
+                 (mapc #'delete-overlay soma-ty--inlays)
+                 (setq soma-ty--inlays nil)
+                 (dolist (hint hints)
+                   (let* ((at (soma-ty--point (plist-get hint :position)))
+                          (overlay (make-overlay at at nil t t)))
+                     (overlay-put overlay 'before-string
+                                  (propertize (plist-get hint :label) 'face 'shadow))
+                     (push overlay soma-ty--inlays)))))
+             nil t t (list :start (soma-ty--coordinate start) :end (soma-ty--coordinate end)))))))))
+
+(defun soma-ty--schedule-inlays (&rest _)
+  (when (timerp soma-ty--inlay-timer) (cancel-timer soma-ty--inlay-timer))
+  (setq soma-ty--inlay-timer (run-with-idle-timer 0.45 nil #'soma-ty--refresh-inlays (current-buffer))))
+
+(define-minor-mode soma-ty-inlay-mode
+  "Show inferred types and argument names in the visible Python source."
+  :lighter " Inlay"
+  (if soma-ty-inlay-mode
+      (progn
+        (add-hook 'after-change-functions #'soma-ty--schedule-inlays nil t)
+        (add-hook 'window-scroll-functions #'soma-ty--schedule-inlays nil t)
+        (add-hook 'kill-buffer-hook #'soma-ty--clear-inlays nil t)
+        (soma-ty--schedule-inlays))
+    (remove-hook 'after-change-functions #'soma-ty--schedule-inlays t)
+    (remove-hook 'window-scroll-functions #'soma-ty--schedule-inlays t)
+    (remove-hook 'kill-buffer-hook #'soma-ty--clear-inlays t)
+    (soma-ty--clear-inlays)))
+
 (defun soma-ty--setup ()
+  (when (soma-ty--path-p buffer-file-name)
+    (setq-local flymake-diagnostic-functions (list #'soma-ty--flymake)
+                flymake-start-on-flymake-mode nil
+                flymake-no-changes-timeout 1.0
+                eldoc-documentation-functions (list #'soma-ty--eldoc))
+    (flymake-mode 1)
+    (eldoc-mode 1))
+  (local-set-key (kbd "C-c C-n") #'soma-ty-rename)
+  (local-set-key (kbd "C-c i") #'soma-ty-auto-import)
+  (local-set-key (kbd "C-c C-v") #'soma-ty-inlay-mode)
   (add-hook 'completion-at-point-functions #'soma-ty--capf nil t)
   (add-hook 'post-command-hook #'soma-ty--post-command nil t)
   (add-hook 'kill-buffer-hook #'soma-ty--clear-preview nil t)

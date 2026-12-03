@@ -1,16 +1,14 @@
+import {sendEditorMessage} from "./editor-bridge.js";
+
 // Isolated from the Python runtime, with a bounded data-only response frame.
 export function setupTy(frame) {
   const label=document.getElementById("ty-status");
   let worker=null, epoch=0;
   const pending=new Set();
-  const encoder=new TextEncoder();
   function reply(m){
-    const bytes=encoder.encode(JSON.stringify({...m,type:"ty-response"}));
-    if(bytes.length>18000)return reply({id:m.id,error:"ty result exceeds the editor bridge limit"});
-    let binary="";
-    for(let i=0;i<bytes.length;i+=4096)binary+=String.fromCharCode(...bytes.subarray(i,i+4096));
-    const input=encoder.encode("\x1b[7777~"+btoa(binary)+"\x1b[7778~");
-    frame.contentWindow?.postMessage({type:"wasmacs:input",bytes:Array.from(input)},location.origin);
+    if (!sendEditorMessage(frame, {...m, type: "ty-response"})) {
+      sendEditorMessage(frame, {type: "ty-response", id: m.id, error: "ty result exceeds the editor bridge limit"});
+    }
   }
   function start(){
     const current=++epoch;

@@ -229,6 +229,25 @@ async function loadBundledPdmp() {
 // ── xterm setup ─────────────────────────────────────────────────
 let terminal = null;
 let somaFontSize = 14;
+// Sole producer for the mailbox owned by the current Emacs worker. Deliver
+// complete UTF-8 JSON messages, preserving order while a previous reply waits.
+let somaReplySlot;
+let somaReplyTimer;
+let somaReplies = [];
+
+function somaFlushReplies() {
+  if (!somaReplySlot || !somaReplies.length) return;
+  const length = new Int32Array(somaReplySlot, 0, 1);
+  if (Atomics.load(length, 0) === 0) {
+    const bytes = somaReplies.shift();
+    new Uint8Array(somaReplySlot, 4).set(bytes);
+    Atomics.store(length, 0, bytes.length);
+  }
+  if (somaReplies.length && !somaReplyTimer) {
+    somaReplyTimer = setTimeout(() => { somaReplyTimer = null; somaFlushReplies(); }, 35);
+  }
+}
+
 let inputSAB  = null;
 let terminalSizeSAB = null;
 let emacsWorker = null;
@@ -630,6 +649,8 @@ function startSystem(pdmpBytes) {
   emacsWorker.onmessage = (evt) => {
     const msg = evt.data;
 
+    if (msg.type === "soma-eglot") { window.parent.postMessage(msg, location.origin); return; }
+    if (msg.type === "soma-editor-mailbox") { somaReplySlot = msg.shared; somaReplies = []; return; }
     if (msg.type === "host-network-fetch") {
       handleHostNetworkFetch(msg);
       return;
@@ -876,6 +897,14 @@ if (pageParams.get("embed") === "1") {
         event.data.fontSize >= 10 && event.data.fontSize <= 24) {
       somaFontSize = event.data.fontSize;
       terminal?.setFontSize(somaFontSize);
+    }
+    if (event.data?.type === "soma:editor-reply") {
+      const bytes = event.data.bytes;
+      if (somaReplySlot && bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= 18000) {
+        somaReplies.push(bytes);
+        somaFlushReplies();
+      }
+      return;
     }
     if (event.data?.type === "wasmacs:input" && Array.isArray(event.data.bytes)) sendInputToEmacs(event.data.bytes);
   });

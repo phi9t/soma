@@ -1,7 +1,10 @@
 import "./offline.js";
 import {openWorkspace} from "./workspace.js";
 import {setupLayout} from "./layout.js";
+import {setupEglot} from "./eglot-client.js";
 import {setupTy} from "./ty-client.js";
+
+import {sendEditorMessage} from "./editor-bridge.js";
 
 const $ = id => document.getElementById(id);
 const frame = $("editor");
@@ -9,20 +12,43 @@ const output = $("output");
 const code = $("code");
 const layout = setupLayout(frame);
 const ty = setupTy(frame);
+setupEglot(frame);
 const history = [];
 let historyIndex = 0, draft = "";
 let worker, interrupt, busy = false, ready = false, editorReady = false;
 let generation = 0, seq = 0, latestImage, starting = false;
 const editorQueue = [];
+let activeOrg = null, editorGeneration = 0;
+
+function replyOrg(ticket, data) {
+  if (ticket && ticket.editor === editorGeneration && editorReady) {
+    sendEditorMessage(frame, {type: "org-result", id: ticket.id, ...data});
+  }
+}
+
+function finishOrg(result) {
+  if (!activeOrg) return;
+  const parts = [activeOrg.mode === "output" ? result.stdout : result.result, result.stderr, result.error];
+  for (const figure of result.figures || []) {
+    parts.push("Figure: " + (figure.layout?.title?.text || "Untitled"));
+  }
+  const content = parts.filter(s => s != null && s !== "").map(s => s.replace(/\r\n?/g, "\n").replace(/\n$/, "")).join("\n");
+  // Bound terminal traffic. The REPL keeps the full kernel response.
+  const chars = Array.from(content);
+  const text = chars.length > 2400 ? chars.slice(0, 2400).join("") + "\n[… see Python for full output]" : content;
+  replyOrg(activeOrg, {text});
+  activeOrg = null;
+}
 
 function drainEditorQueue() {
   if (!ready || busy || !editorQueue.length) return;
-  const {message, label} = editorQueue.shift();
-  submit(message, label);
+  const {message, label, org} = editorQueue.shift();
+  submit(message, label, org);
 }
 
 function clearEditorQueue() {
   if (editorQueue.length) line("Cancelled " + editorQueue.length + " queued editor evaluation(s).");
+  for (const job of editorQueue) replyOrg(job.org, {cancelled: "Queued evaluation cancelled"});
   editorQueue.length = 0;
 }
 
@@ -42,6 +68,8 @@ function status(label) {
 }
 
 function start() {
+  replyOrg(activeOrg, {cancelled: "Python restarted"});
+  activeOrg = null;
   worker?.terminate();
   const current = ++generation;
   ready = false;
@@ -61,6 +89,8 @@ function start() {
       drainEditorQueue();
     } else if (m.type === "fatal") {
       starting = ready = busy = false;
+      replyOrg(activeOrg, {cancelled: m.error});
+      activeOrg = null;
       clearEditorQueue();
       line(m.error, "error");
       status("Kernel failed");
@@ -70,6 +100,7 @@ function start() {
       if (m.result != null) line(m.result, "result");
       if (m.error) line(m.error, "error");
       for (const figure of m.figures || []) render(figure);
+      finishOrg(m);
       busy = false;
       status("Python · ready");
       drainEditorQueue();
@@ -78,6 +109,8 @@ function start() {
   worker.onerror = e => {
     if (current !== generation) return;
     starting = ready = busy = false;
+    replyOrg(activeOrg, {cancelled: "Python worker failed"});
+    activeOrg = null;
     clearEditorQueue();
     line(e.message, "error");
     status("Kernel failed");
@@ -85,20 +118,34 @@ function start() {
   worker.postMessage({type: "init", interrupt: interrupt?.buffer});
 }
 
-function submit(message, label) {
+function submit(message, label, org = null) {
   if (!ready || busy) {
     const reason = busy ? "Python is running. Interrupt or wait for the result." : "Python is starting or unavailable.";
     $("notice").textContent = reason;
     line(reason, "error");
+    replyOrg(org, {cancelled: reason});
     return false;
   }
   if (interrupt) Atomics.store(interrupt, 0, 0);
+  // Posting can throw synchronously while cloning response data. A job is
+  // running only after the worker accepts it, so a failed handoff can retry.
+  try {
+    worker.postMessage({...message, id: seq + 1});
+  } catch (error) {
+    const reason = "Could not send " + label + " to Python: " + error.message;
+    $("notice").textContent = reason;
+    line(reason, "error");
+    replyOrg(org, {cancelled: reason});
+    status("Python · ready");
+    queueMicrotask(drainEditorQueue);
+    return false;
+  }
   busy = true;
+  activeOrg = org;
   seq++;
   showScience();
   line("In [" + seq + "]  " + label, "entry input");
   status("Python · running");
-  worker.postMessage({...message, id: seq});
   return true;
 }
 
@@ -225,11 +272,13 @@ window.addEventListener("message", async event => {
       } else if (msg.type === "eval" && editorReady && typeof msg.code === "string") {
         const label = msg.file.split("/").pop() + ":" + msg.line + "  ·  " + msg.kind;
         const message = {type: "eval", code: msg.code, file: msg.file, line: msg.line};
+        const org = Number.isSafeInteger(msg.orgId)
+          ? {id: msg.orgId, mode: msg.orgMode, editor: editorGeneration} : null;
         if (starting || busy) {
-          editorQueue.push({message, label});
+          editorQueue.push({message, label, org});
           status(starting ? "Python starting" : "Python · running");
         } else {
-          submit(message, label);
+          submit(message, label, org);
         }
       } else if (msg.type === "focus-repl") {
         layout.revealResults();
@@ -242,6 +291,8 @@ window.addEventListener("message", async event => {
   }
 });
 openWorkspace(frame, () => {
+  editorGeneration++;
+  clearEditorQueue();
   ty.reset();
   editorReady = false;
   latestImage = null;

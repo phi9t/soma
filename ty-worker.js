@@ -1,5 +1,5 @@
 // Genuine ty_wasm semantic engine. This worker never executes Python.
-import init, {Workspace, Position, PositionEncoding, version} from "./ty/ty_wasm.mjs";
+import init, {Workspace, Position, Range, PositionEncoding, version} from "./ty/ty_wasm.mjs";
 const root="/home/user", packages="/soma-packages";
 const files=new Map(), dependencies=new Map();
 let workspace, initialization, initialized=false;
@@ -58,27 +58,71 @@ function definition(d){
     return {path,...at,first:first+1,source:cut(lines.slice(first,at.line+12).join("\n"),4500)};
   }finally{if(temporary)handle.free();}
 }
+const identifier = /^[\p{ID_Start}_][\p{ID_Continue}]*$/u;
+const keywords = new Set("False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield".split(" "));
+
+export async function analyze(message) {
+  await (initialization ??= initialize());
+  return request(message);
+}
 function request(m){
   sync(m.files);
   const file=files.get(m.path)?.handle;
   if(!file)throw Error("Current Python document missing");
   const pos=()=>new Position(m.line,m.column);
   switch(m.operation){
-    case "completion":{
-      const items=workspace.completions(file,pos());
-      const result=[];
-      for(const item of items){
-        try{
-          const name=item.name;
-          // No implicit import edits or snippet insertions in this first adapter.
-          const edits=item.additional_text_edits;
-          const external=Boolean(edits?.length);
-          for(const e of edits??[])e.free();
-          if(result.length<24&&!external&&/^[\p{ID_Start}_][\p{ID_Continue}]*$/u.test(name)&&name.startsWith(m.prefix??""))
-            result.push({name,detail:cut(item.detail,160)});
-        }finally{item.free();}
+    case "autoImport":
+    case "completion": {
+      const imports = m.operation === "autoImport";
+      const result = [];
+      for (const item of workspace.completions(file, pos())) {
+        try {
+          const name = item.name;
+          if (result.length >= 24 || !identifier.test(name) || !name.startsWith(m.prefix ?? "")) continue;
+          const edits = mapFree(item.additional_text_edits ?? [], edit => ({
+            range: range(edit.range), text: edit.new_text
+          }));
+          if (Boolean(edits.length) !== imports) continue;
+          const candidate = {name, detail: cut(item.detail, 160)};
+          if (imports) Object.assign(candidate, {module: item.module_name, edits});
+          result.push(candidate);
+        } finally { item.free(); }
       }
       return result;
+    }
+    case "prepareRename":
+      return range(workspace.prepareRename(file, pos()));
+    case "rename": {
+      if (typeof m.newName !== "string" || !identifier.test(m.newName)
+          || keywords.has(m.newName) || m.newName.length > 255)
+        throw Error("Choose a valid Python identifier");
+      const edits = mapFree(workspace.rename(file, pos(), m.newName), edit => ({
+        path: edit.path, range: range(edit.range), text: edit.new_text
+      }));
+      if (edits.some(edit => !files.has(edit.path))) throw Error("Rename would edit a library file");
+      return edits;
+    }
+    case "inlayHints": {
+      const lines = files.get(m.path).text.split("\n");
+      const last = {line: lines.length, column: Array.from(lines.at(-1)).length + 1};
+      const start = m.start ?? {line: 1, column: 1}, end = m.end ?? last;
+      const span = new Range(new Position(start.line, start.column), new Position(end.line, end.column));
+      return mapFree(workspace.inlayHints(file, span), hint => ({
+        position: position(hint.position),
+        label: cut(mapFree(hint.label, part => part.label).join(""), 140),
+        kind: hint.kind
+      })).slice(0, 90);
+    }
+    case "signatureDetails": {
+      const help = workspace.signatureHelp(file, pos());
+      if (!help) return null;
+      try {
+        return {activeSignature: help.active_signature ?? 0,
+                signatures: mapFree(help.signatures, sig => ({
+                  label: cut(sig.label, 1200), activeParameter: sig.active_parameter,
+                  parameters: mapFree(sig.parameters, param => ({label: cut(param.label, 180)}))
+                })).slice(0, 5)};
+      } finally { help.free(); }
     }
     case "hover":{
       const h=workspace.hover(file,pos());
@@ -101,8 +145,7 @@ function request(m){
 self.onmessage=async({data:m})=>{
   if(m.type!=="request")return;
   try{
-    await (initialization??=initialize());
-    const start=performance.now(),result=request(m);
+    const start=performance.now(),result=await analyze(m);
     postMessage({type:"response",id:m.id,result,elapsed:Math.round(performance.now()-start)});
   }catch(e){
     postMessage({type:"response",id:m.id,error:String(e?.message??e),fatal:!initialized});

@@ -25,7 +25,7 @@ def prepare_doom(root, cache, dist, get):
                 files["doom/" + name] = member.read().decode()
     files["doom/.local/etc/@/init.30.2.el"] = (root / "doom/profile.el").read_text()
     files["doom/modules/tools/soma/config.el"] = (root / "web/profile.el").read_text()
-    for name in ("editor-bridge.el", "soma-eglot.el", "ty.el", "soma-org.el"):
+    for name in ("editor-bridge.el", "soma-eglot.el", "ty.el", "soma-org.el", "soma-debug.el"):
         files["doom/modules/tools/soma/" + name] = (root / "web" / name).read_text()
     for name in ("doom-themes-base.el", "doom-themes.el", "doom-one-theme.el"):
         files["themes/" + name] = (dist / "doom" / name).read_text()

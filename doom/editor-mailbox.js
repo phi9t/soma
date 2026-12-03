@@ -9,6 +9,13 @@
   const shared = new SharedArrayBuffer(4 + 18000);
   const length = new Int32Array(shared, 0, 1);
   const payload = new Uint8Array(shared, 4);
+  // Emacs can check a single atomic word before opening the reply channel.
+  fs.writeFile(base + "/ready", "");
+  const ready = fs.lookupPath(base + "/ready").node;
+  const attrs = ready.node_ops.getattr;
+  ready.node_ops = {...ready.node_ops, getattr(node) {
+    return {...attrs(node), size: Atomics.load(length, 0)};
+  }};
   self.postMessage({type: "soma-editor-mailbox", shared});
   const node = fs.lookupPath(base + "/poll").node;
   node.stream_ops = {...node.stream_ops, close(stream) {

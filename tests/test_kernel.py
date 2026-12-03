@@ -1,4 +1,6 @@
 import importlib.util, pathlib, unittest, json
+import sys
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / 'web'))
 spec=importlib.util.spec_from_file_location("kernel",pathlib.Path(__file__).parents[1]/"web/kernel.py")
 kernel=importlib.util.module_from_spec(spec);spec.loader.exec_module(kernel)
 class KernelTests(unittest.TestCase):

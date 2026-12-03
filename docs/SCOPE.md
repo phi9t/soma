@@ -6,6 +6,8 @@ Soma ships one static directory. Desktop Chromium is the qualification target. T
 
 The `:tools soma` module supplies Python-mode evaluation, Org Python blocks and native keybindings. A local ty worker serves editor diagnostics, completions, refactorings and hints. Eglot can connect to ty over an in-tab JSON-RPC transport. Editor messages pass source, filename, starting line and selection kind into the Python worker. Saved editor files persist in IndexedDB. Python source evaluation shares the interpreter's namespace across editor and REPL commands. Kernel restarts clear variables and the Python virtual filesystem.
 
+The source debugger runs in the existing Python worker. Each pause retains live CPython frames and uses a shared-memory command slot to receive controls while the page and Emacs stay responsive. Paused inspection includes locals, stack navigation, Python expressions and bounded NumPy slices. The latest uncaught runtime exception can be inspected until the following evaluation.
+
 Line, scatter and heatmap figures use Plotly. Surface and 3D scatter require browser WebGL. Plot data crosses the worker boundary as JSON. Each figure can be explored independently and removed to release browser resources.
 
 ## Web requests

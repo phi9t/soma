@@ -28,7 +28,7 @@
 (defun soma--evaluate (beg end kind)
   (soma--send (list :type "eval" :kind kind
                     :file (or (buffer-file-name) (buffer-name))
-                    :line (line-number-at-pos beg t)
+                    :line (line-number-at-pos beg t) :revision (soma-debug--remember)
                     :code (buffer-substring-no-properties beg end))))
 
 (defun soma-eval-region (beg end)
@@ -71,6 +71,7 @@
 (load "/soma/doom/modules/tools/soma/editor-bridge.el" nil t)
 (load "/soma/doom/modules/tools/soma/ty.el" nil t)
 (load "/soma/doom/modules/tools/soma/soma-org.el" nil t)
+(load "/soma/doom/modules/tools/soma/soma-debug.el" nil t)
 
 (with-eval-after-load 'eglot
   (load "/soma/doom/modules/tools/soma/soma-eglot.el" nil t))
@@ -96,6 +97,7 @@
                 "y.shape\n\n"
                 "# Try in the REPL: surface(np.outer(y[::8], y[::8]), title='Wave field')\n")))
     (find-file file))
+  (soma-editor-listen)
   (soma--send (list :type "ready" :emacs emacs-version
                     :theme (symbol-name (car custom-enabled-themes))
                     :doom (if (featurep 'doom-emacs) (doom-version) :null)

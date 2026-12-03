@@ -34,6 +34,10 @@ jobs:
           python tests/browser_ty_tools.py
           python tests/browser_eglot.py
           python tests/browser_org.py
+          python tests/browser_debug_editor.py
+          python tests/browser_debug_panel.py
+          python tests/browser_debug_protocol.py
+          python tests/browser_debug_worker.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

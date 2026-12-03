@@ -1,6 +1,10 @@
 import "./offline.js";
 import {openWorkspace} from "./workspace.js";
 import {setupLayout} from "./layout.js";
+import {setupDebugPanel} from "./debug-panel.js";
+import {DebugSession} from "./debug-session.js";
+import {createDebugMailbox} from "./debug-transport.js";
+import {registerDebugAdapter} from "./debug-adapter.js";
 import {setupEglot} from "./eglot-client.js";
 import {setupTy} from "./ty-client.js";
 
@@ -19,6 +23,84 @@ let worker, interrupt, busy = false, ready = false, editorReady = false;
 let generation = 0, seq = 0, latestImage, starting = false;
 const editorQueue = [];
 let activeOrg = null, editorGeneration = 0;
+
+function editorMessage(message) {
+  return editorReady && sendEditorMessage(frame, message);
+}
+const debug = new DebugSession({
+  update(state) {
+    panel.update(state);
+    if (busy && state.phase === "paused") status("Python · paused");
+    else if (busy && state.phase === "running") status("Python · debugging");
+  },
+  editor: editorMessage,
+  interrupt: () => {
+    if (interrupt) Atomics.store(interrupt, 0, 2);
+    worker?.postMessage({type: "debug-cancel", id: debug.state.runId});
+  }
+});
+const panel = setupDebugPanel({
+  request: (command, args) => debug.request(command, args),
+  start: action => editorMessage({type: "debug-action", action}),
+  openSource: selected => { layout.revealEditor(); debug.select(selected); },
+  stop: () => { clearEditorQueue(); return debug.stop(); },
+  renderFigure: render
+});
+function debugFailure(message) {
+  $("notice").textContent = message;
+  $("debug-notice").textContent = message;
+  line(message, "error");
+}
+function launchDebug(msg, org = null) {
+  if (!ready || busy || (!msg.postMortem && typeof msg.code !== "string") ||
+      (msg.postMortem && !debug.state.hasTraceback)) {
+    const reason = busy ? "Python is busy" : msg.postMortem ? "No retained Python traceback" : "Python is unavailable";
+    editorMessage({type: "debug-state", state: "rejected", editorId: msg.editorId, reason});
+    replyOrg(org, {cancelled: reason});
+    throw Error(reason);
+  }
+  const label = msg.postMortem ? "Inspect last exception" : (msg.file || "<debug>") + ":" + (msg.line || 1);
+  let mailbox;
+  try {
+    mailbox = createDebugMailbox();
+  } catch {
+    const reason = "Shared memory is unavailable. Reload Soma in a cross-origin isolated tab.";
+    editorMessage({type: "debug-state", state: "rejected", editorId: msg.editorId, reason});
+    replyOrg(org, {cancelled: reason});
+    throw Error(reason);
+  }
+  const accepted = submit({...msg, type: "debug", mailbox}, label, org);
+  if (!accepted) editorMessage({type: "debug-state", state: "rejected", editorId: msg.editorId,
+    reason: "Could not send the debug run to Python"});
+  return accepted;
+}
+registerDebugAdapter(debug, launchDebug);
+
+async function editorDebug(msg) {
+  try {
+    if (msg.type === "debug-launch" || msg.type === "debug-post-mortem") {
+      const org = Number.isSafeInteger(msg.orgId) ? {id: msg.orgId, mode: msg.orgMode, editor: editorGeneration} : null;
+      launchDebug({...msg, postMortem: msg.type === "debug-post-mortem"}, org);
+    } else if (msg.type === "debug-command") {
+      if ((msg.runId != null && msg.runId !== debug.state.runId) ||
+          (msg.stopId != null && msg.stopId !== debug.state.stopId)) throw Error("That debugger stop has ended");
+      if (msg.command === "inspect") {
+        if (debug.state.phase !== "paused") throw Error("Pause Python before inspecting an expression");
+        panel.show();
+        await panel.inspect(msg.expression);
+      } else if (msg.command === "terminate") {
+        clearEditorQueue();
+        await debug.stop();
+      } else if (msg.command === "setBreakpoints") {
+        const {file, revision, breakpoints} = msg;
+        const result = await debug.request("setBreakpoints", {file, revision, breakpoints});
+        debug.tellBreakpoints(result);
+      } else await debug.request(msg.command);
+    }
+  } catch (error) {
+    debugFailure(error.message);
+  }
+}
 
 function replyOrg(ticket, data) {
   if (ticket && ticket.editor === editorGeneration && editorReady) {
@@ -61,6 +143,7 @@ function line(text, className = "muted") {
 }
 
 function status(label) {
+  if (busy && debug.mailbox) label = debug.state.phase === "paused" ? "Python · paused" : "Python · debugging";
   $("status").textContent = label + (editorQueue.length ? " · " + editorQueue.length + " queued" : "");
   $("run").disabled = !ready || busy;
   $("interrupt").disabled = !busy || !interrupt;
@@ -68,6 +151,7 @@ function status(label) {
 }
 
 function start() {
+  debug.reset();
   replyOrg(activeOrg, {cancelled: "Python restarted"});
   activeOrg = null;
   worker?.terminate();
@@ -86,12 +170,17 @@ function start() {
       ready = true;
       status("NumPy " + m.version + " · ready");
       line("CPython " + m.python + "  ·  NumPy " + m.version);
+      debug.availability(editorReady && !busy);
       drainEditorQueue();
+    } else if (m.type === "debug-event" || m.type === "debug-response") {
+      debug.receive(m);
     } else if (m.type === "fatal") {
       starting = ready = busy = false;
       replyOrg(activeOrg, {cancelled: m.error});
       activeOrg = null;
       clearEditorQueue();
+      debug.end("error", m.error);
+      debug.availability(false, false);
       line(m.error, "error");
       status("Kernel failed");
     } else if (m.type === "result" && m.id === seq) {
@@ -100,8 +189,13 @@ function start() {
       if (m.result != null) line(m.result, "result");
       if (m.error) line(m.error, "error");
       for (const figure of m.figures || []) render(figure);
-      finishOrg(m);
+      if (m.debugOutcome === "aborted") {
+        replyOrg(activeOrg, {cancelled: "Debugger stopped"});
+        activeOrg = null;
+      } else finishOrg(m);
+      debug.end(m.debugOutcome || (m.error ? "error" : "completed"), m.error || "", !!m.hasTraceback);
       busy = false;
+      debug.availability(editorReady, m.hasTraceback ?? debug.state.hasTraceback);
       status("Python · ready");
       drainEditorQueue();
     }
@@ -112,6 +206,8 @@ function start() {
     replyOrg(activeOrg, {cancelled: "Python worker failed"});
     activeOrg = null;
     clearEditorQueue();
+    debug.end("error", e.message);
+    debug.availability(false, false);
     line(e.message, "error");
     status("Kernel failed");
   };
@@ -143,7 +239,14 @@ function submit(message, label, org = null) {
   busy = true;
   activeOrg = org;
   seq++;
-  showScience();
+  if (message.type === "debug") {
+    debug.begin(seq, message.mailbox, message);
+    layout.revealResults();
+    panel.show();
+  } else {
+    debug.availability(false, message.type === "eval" ? false : debug.state.hasTraceback);
+    showScience();
+  }
   line("In [" + seq + "]  " + label, "entry input");
   status("Python · running");
   return true;
@@ -230,7 +333,8 @@ $("try-surface").onclick = () => {
 $("interrupt").onclick = () => {
   if (busy && interrupt) {
     clearEditorQueue();
-    Atomics.store(interrupt, 0, 2);
+    if (debug.mailbox) debug.stop().catch(e => debugFailure(e.message));
+    else Atomics.store(interrupt, 0, 2);
     line("Interrupt requested.");
   }
 };
@@ -260,6 +364,7 @@ window.addEventListener("message", async event => {
       const msg = JSON.parse(m.text);
       if (msg.type === "ready") {
         editorReady = true;
+        debug.availability(ready && !busy);
         layout.applyFont();
         const qualified = msg.doom && msg.module && msg.profile && !msg.evil && msg.forward === "forward-char";
         const label = qualified ? "Doom " + msg.doom : msg.theme;
@@ -267,11 +372,15 @@ window.addEventListener("message", async event => {
         $("editor-status").title = "Theme: " + msg.theme + " · C-f: " + msg.forward;
         $("editor-status").dataset.theme = msg.theme;
         $("editor-status").dataset.doom = qualified ? msg.doom : "";
+      } else if (editorReady && msg.type === "debug-editor-error") {
+        debugFailure(msg.reason || "Emacs could not start the debugger");
+      } else if (editorReady && ["debug-launch","debug-command","debug-post-mortem"].includes(msg.type)) {
+        await editorDebug(msg);
       } else if (msg.type === "ty-request" && editorReady) {
         ty.request(msg);
       } else if (msg.type === "eval" && editorReady && typeof msg.code === "string") {
         const label = msg.file.split("/").pop() + ":" + msg.line + "  ·  " + msg.kind;
-        const message = {type: "eval", code: msg.code, file: msg.file, line: msg.line};
+        const message = {type: "eval", code: msg.code, file: msg.file, line: msg.line, revision: msg.revision};
         const org = Number.isSafeInteger(msg.orgId)
           ? {id: msg.orgId, mode: msg.orgMode, editor: editorGeneration} : null;
         if (starting || busy) {
@@ -292,6 +401,8 @@ window.addEventListener("message", async event => {
 });
 openWorkspace(frame, () => {
   editorGeneration++;
+  if (debug.mailbox) debug.stop().catch(e => debugFailure(e.message));
+  debug.availability(false);
   clearEditorQueue();
   ty.reset();
   editorReady = false;

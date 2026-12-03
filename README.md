@@ -87,6 +87,49 @@ surface(np.cos(a*a + b*b) / (1 + a*a + b*b), x=u, y=u, title="Wave field")
 
 The kernel provides `plot(x, y)`, `scatter(x, y)`, `heatmap(z)`, `surface(z, x=None, y=None)`, and `scatter3d(x, y, z)`. Each takes an optional title. Evaluations show stdout, stderr, the final expression, and tracebacks. Top-level `await` works. If Python is starting or busy, Emacs evaluations queue in order. **Interrupt** cancels queued evaluations and interrupts the running Python loop while preserving the namespace. **Restart kernel** starts a fresh interpreter.
 
+## Debug live Python and NumPy
+
+Open **Debug** and choose **Debug example**. Emacs opens a small attention
+calculation and pauses inside `attention(q, k, v)`, just before it
+exponentiates the scores. Select **scores** in Locals to explore the 8 × 8
+matrix. Enter `scores.max(axis=1)` in the frame console to inspect the
+row maxima. Step over the exponentiation, inspect `weights`, then continue.
+The result remains available in the Python REPL as `result`, with shape
+`(8, 4)`.
+
+| In Emacs | Action |
+| --- | --- |
+| `C-c b` | Toggle a breakpoint on the current line |
+| `C-u C-c b` | Add or edit a Python breakpoint condition |
+| `C-c d` | Debug the selection, current Python buffer, or Org Python block |
+| `C-u C-c d` | Debug a call using a function already loaded into the REPL |
+| `F10` / `F11` / `Shift-F11` | Step over / into / out of user Python code |
+| `F5` | Continue, or leave a post-mortem inspection |
+| `M-x soma-debug-inspect` | Inspect an expression in the selected frame |
+| `M-x soma-debug-post-mortem` | Open the last uncaught exception before the next evaluation |
+
+Choose a stack frame to see its source and locals. Watches evaluate on each
+stop in the selected frame. The console evaluates Python expressions against
+the live objects, so mutations affect the program that will resume. Plot
+helpers work there too. For example, `surface(scores)` adds an interactive
+3D figure to **Python & figures**. Continue, Pause and Stop are also available
+in the debugger toolbar. Stop cancels the run and preserves the kernel's
+existing bindings and completed side effects.
+
+The array inspector shows shape, dtype, strides, slice statistics, and a
+line plot or heatmap. Select leading-axis indices to inspect a plane of a
+higher-dimensional array, or compare with a second array of the same shape.
+Statistics cover up to 8,192 evenly spaced elements per slice. The panel shows
+the sample count. To check every element for a non-finite value, evaluate
+`np.isfinite(scores).all()` in the paused frame.
+
+Stepping follows the Python source submitted from Soma. A compiled NumPy
+operation completes as a single call. If the buffer changes while paused,
+Emacs can show the executed revision. **Inspect last exception** opens the
+unwound Python frames for inspection. Offline provisioning includes the
+debugger. See the [debugger integration notes](docs/DEBUGGER.md) for the
+in-page adapter and qualification details.
+
 ## Keep a scientific notebook in Org
 
 Run **M-x soma-org-open-example** to open `lab-notes.org`. Press **C-c C-c**
@@ -144,6 +187,10 @@ python3 tests/browser_ty_extended.py
 python3 tests/browser_ty_tools.py
 python3 tests/browser_eglot.py
 python3 tests/browser_org.py
+python3 tests/browser_debug_editor.py
+python3 tests/browser_debug_panel.py
+python3 tests/browser_debug_protocol.py
+python3 tests/browser_debug_worker.py
 ```
 
 Set `SOMA_CHROMIUM` to use an existing Chromium binary. The browser suites use disposable profiles and loopback servers. The main suite operates the Emacs terminal, runs NumPy, inspects figures, saves a file, and opens it again offline. The HTTP suite exercises the exporter's Chrome callback contract, then makes real browser requests to a fixture with and without CORS. The offline suite exercises concurrent provisioning, failed updates and cold startup.

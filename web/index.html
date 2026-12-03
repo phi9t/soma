@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Soma — local scientific workbench</title><link rel="stylesheet" href="style.css"></head>
+<title>Soma — local scientific workbench</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="debug.css"></head>
 <body>
 <header><div class="brand">soma<span>.</span> <small>Scientific workbench</small></div>
 <div class="layout-controls"><label for="layout">Layout</label><select id="layout" aria-label="Workspace layout"><option value="split">Side by side</option><option value="stack">Top / bottom</option><option value="columns">Three columns</option><option value="editor">Editor focus</option><option value="results">Results focus</option></select><div class="font-controls" role="group" aria-label="Emacs font size"><button id="font-down" title="Smaller Emacs font" aria-label="Decrease editor font size">−</button><button id="font-reset" title="Reset Emacs font to 14 px" aria-label="Reset editor font size"><span id="font-value">14</span> px</button><button id="font-up" title="Larger Emacs font" aria-label="Increase editor font size">+</button></div></div>
@@ -9,9 +9,72 @@
 </header>
 <main data-layout="split"><section class="editor"><div class="label">EDITOR <span>C-c C-c · run &nbsp; C-c C-f · function &nbsp; C-c C-z · REPL</span></div><iframe title="GNU Emacs" id="editor"></iframe></section>
 <div id="divider" role="separator" aria-label="Editor width" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="78" aria-valuenow="58" tabindex="0"></div>
-<section class="side"><nav class="tabs"><button data-view="science" aria-pressed="true">Python & figures</button><button data-view="web" aria-pressed="false">HTTP / HAR</button></nav><div id="science-pane" class="pane"><section class="console"><div class="label">PYTHON <span>CPython / NumPy · local worker</span></div>
+<section class="side"><nav class="tabs"><button data-view="science" aria-pressed="true">Python & figures</button><button data-view="debug" aria-pressed="false">Debug</button><button data-view="web" aria-pressed="false">HTTP / HAR</button></nav><div id="science-pane" class="pane"><section class="console"><div class="label">PYTHON <span>CPython / NumPy · local worker</span></div>
 <div id="output" role="log" aria-live="polite"></div><form id="repl"><label id="prompt" for="code">In [1]</label><textarea id="code" rows="3" spellcheck="false" placeholder="np.arange(5) ** 2"></textarea><button id="run" title="Shift+Enter" disabled>Run</button></form></section><div id="science-divider" role="separator" aria-label="Python and figures split" aria-orientation="horizontal" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" tabindex="0"></div>
-<section class="plots"><div class="label">FIGURES <span id="plot-count">No figures</span></div><div id="figures"><div id="empty"><p>Run the editor buffer to plot the sine wave.</p><button type="button" id="try-surface">Try a 3D surface</button></div></div></section></div><section id="web-pane" class="pane" hidden>
+<section class="plots"><div class="label">FIGURES <span id="plot-count">No figures</span></div><div id="figures"><div id="empty"><p>Run the editor buffer to plot the sine wave.</p><button type="button" id="try-surface">Try a 3D surface</button></div></div></section></div><section id="debug-pane" class="pane" aria-label="Python debugger" hidden>
+  <div class="debug-heading">
+    <h2 id="debug-status" role="status">Debugger ready</h2>
+    <span id="debug-location"></span>
+  </div>
+  <div id="debug-launch-tools" class="debug-tools" role="group" aria-label="Start debugging">
+    <button id="debug-launch" type="button">Debug buffer</button>
+    <button id="debug-example" type="button">Debug example</button>
+    <button id="debug-breakpoint" type="button">Toggle breakpoint</button>
+    <button id="debug-postmortem" type="button" disabled>Inspect last exception</button>
+  </div>
+  <div id="debug-run-tools" class="debug-tools" role="group" aria-label="Debug controls" hidden>
+    <button id="debug-continue" type="button" aria-keyshortcuts="F5" title="Continue (F5)">Continue</button>
+    <button id="debug-next" type="button" aria-keyshortcuts="F10" title="Step over (F10)">Step over</button>
+    <button id="debug-in" type="button" aria-keyshortcuts="F11" title="Step into (F11)">Step into</button>
+    <button id="debug-out" type="button" aria-keyshortcuts="Shift+F11" title="Step out (Shift+F11)">Step out</button>
+    <button id="debug-pause" type="button">Pause</button>
+    <button id="debug-stop" type="button">Stop</button>
+  </div>
+  <p id="debug-help">Open a Python buffer in Emacs. Use C-c b to set a breakpoint and C-c d to debug the region or buffer.</p>
+  <p id="debug-notice" role="status"></p>
+  <div id="debug-session" hidden>
+    <div class="debug-columns">
+      <section class="debug-card">
+        <h3>Call stack</h3>
+        <div id="debug-stack" role="group" aria-label="Stack frames"></div>
+        <pre id="debug-line"></pre>
+      </section>
+      <section class="debug-card">
+        <div class="debug-subhead"><h3>Variables</h3><select id="debug-scope" aria-label="Variable scope"></select></div>
+        <button id="debug-back" type="button" hidden>Back to variables</button>
+        <div id="debug-variables"></div>
+        <button id="debug-more" type="button" hidden>Show more</button>
+      </section>
+    </div>
+    <section id="debug-inspector" class="debug-card" aria-label="Array inspector" hidden>
+      <div class="debug-subhead"><h3 id="debug-array-name">Array inspector</h3><button id="debug-array-close" type="button" aria-label="Close array inspector">Close</button></div>
+      <p id="debug-array-meta"></p>
+      <form id="debug-slice" hidden><div id="debug-slice-indices"></div><button>Apply slice</button></form>
+      <p id="debug-array-note"></p>
+      <dl id="debug-stats"></dl>
+      <div id="debug-chart-controls" class="debug-tools" role="group" aria-label="Array visualization">
+        <button id="debug-preview" type="button" aria-pressed="true">Slice</button>
+        <button id="debug-histogram" type="button" aria-pressed="false">Histogram</button>
+      </div>
+      <div id="debug-chart" role="group" aria-label="Array preview"></div>
+      <form id="debug-compare" class="debug-input">
+        <label for="debug-reference">Compare with</label><input id="debug-reference" autocomplete="off" spellcheck="false" placeholder="Reference array expression" maxlength="2048" required>
+        <button>Compare</button>
+      </form>
+      <p id="debug-comparison" role="status"></p>
+    </section>
+    <section class="debug-card">
+      <h3>Frame console</h3>
+      <form id="debug-evaluate" class="debug-input">
+        <input id="debug-expression" aria-label="Python expression in selected frame" autocomplete="off" spellcheck="false" placeholder="np.isfinite(scores).all()" maxlength="4000" required>
+        <button>Evaluate</button><button id="debug-watch-add" type="button" title="Re-evaluate this expression in the selected frame at each pause">Add watch</button>
+      </form>
+      <div id="debug-console-output" role="log" aria-label="Evaluation history"></div>
+      <section id="debug-watches" aria-label="Watches" hidden><h4>Watches</h4><div id="debug-watch-list"></div></section>
+    </section>
+  </div>
+</section>
+<section id="web-pane" class="pane" hidden>
   <div class="label">HTTP WORKBENCH <span>Browser fetch · CORS applies</span></div>
   <form id="http-form" autocomplete="off">
     <div class="request-line">

@@ -16,7 +16,7 @@
   ;; must still describe the original experiment when the result arrives.
   (list (nth 1 info) (nth 2 info) (nth 4 info)))
 
-(defun soma-org--execute ()
+(defun soma-org--execute (&optional debug)
   "Run a Python block at point. Leave other contexts to regular Org dispatch."
   (when-let ((block (and (not org-babel-no-eval-on-ctrl-c-ctrl-c) (soma-org--block))))
     (let* ((info (org-babel-get-src-block-info 'no-eval block))
@@ -45,10 +45,12 @@
           (overlay-put overlay 'evaporate t)
           (puthash id (list overlay (soma-org--signature info) results) soma-org--pending)
           (condition-case err
-              (soma--send (list :type "eval" :kind "Org block" :orgId id
+              (funcall (if debug #'soma-debug--launch #'soma--send)
+                       (append (unless debug (list :type "eval"))
+                               (list :kind "Org block" :orgId id :revision (soma-debug--remember)
                                 :orgMode (if (member "output" results) "output" "value")
                                 :file (or buffer-file-name (buffer-name))
-                                :line (1+ (line-number-at-pos start t)) :code (nth 1 info)))
+                                :line (1+ (line-number-at-pos start t)) :code (nth 1 info))))
             (error (remhash id soma-org--pending) (delete-overlay overlay)
                    (signal (car err) (cdr err))))
           (message "Sent Python block to Soma"))))

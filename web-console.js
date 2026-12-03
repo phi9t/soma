@@ -307,8 +307,10 @@ $("http-har").onchange = async event => {
 };
 $("http-load").onclick = () => loadRequest(captures[Number($("http-captures").value)]);
 document.querySelectorAll("[data-view]").forEach(button => button.onclick = () => {
-  const web = button.dataset.view === "web";
-  $("science-pane").hidden = web; $("web-pane").hidden = !web;
-  document.querySelectorAll("[data-view]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+  for (const item of document.querySelectorAll("[data-view]")) {
+    const selected = item === button;
+    $(item.dataset.view + "-pane").hidden = !selected;
+    item.setAttribute("aria-pressed", String(selected));
+  }
 });
 selectRecord(records[0]?.id || "");

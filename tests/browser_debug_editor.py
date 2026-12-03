@@ -133,8 +133,13 @@ def main():
             print("PASS region-only execution, source offsets, and adding or removing live breakpoints", flush=True)
 
             # Org executes through the existing notebook result pipeline.
-            assert observe(page, frame, '(progn (soma-org-open-example) (setq-local org-confirm-babel-evaluate nil) t)') is True
+            key(frame, "Alt+x")
+            frame.locator(".xterm-helper-textarea").press_sequentially("soma-org-open-example")
+            key(frame, "Enter")
+            wait(frame, "lab-notes.org")
             key(frame, "Control+c", "d")
+            wait(frame, "Evaluate this python code block")
+            key(frame, "y")
             expect(page.locator("#status")).to_contain_text("paused", timeout=20000)
             check(page, frame, '(and (equal soma-debug--state "paused") (derived-mode-p (quote org-mode)) (overlayp soma-debug--marker))')
             key(frame, "F5")

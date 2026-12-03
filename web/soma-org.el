@@ -91,7 +91,20 @@
           (delete-overlay overlay))))))
 
 (soma-editor-bind "org-result" 'soma-org-result #'soma-org--result soma-org--pending)
+;; Follow Wasmacs's cold-load GC precaution for Org's bytecode dependencies.
+;; Reclaim temporary objects first, then restore Doom's normal GC policy
+;; before entering the user's major-mode hooks.
+(defun soma-org--first-file-mode ()
+  (garbage-collect)
+  (with-delayed-gc! (require 'org))
+  (org-mode))
+
+(defconst soma-org--initial-mode-entry '("\\.org\\'" . soma-org--first-file-mode))
+(unless (featurep 'org)
+  (add-to-list 'auto-mode-alist soma-org--initial-mode-entry))
+
 (with-eval-after-load 'org
+  (setq auto-mode-alist (delq soma-org--initial-mode-entry auto-mode-alist))
   (add-hook 'org-ctrl-c-ctrl-c-hook #'soma-org--execute))
 
 (defun soma-org-open-example ()

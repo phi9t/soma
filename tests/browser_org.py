@@ -20,6 +20,8 @@ def append_block(frame, source, headers=""):
     elisp(frame, '(progn (goto-char (point-max)) (let ((start (point))) (insert ' +
           json.dumps(block) + ') (goto-char (1+ start))) (message "block-at-%s" (line-number-at-pos)))')
     wait(frame, "block-at-")
+    observe(frame, '(equal (org-element-property :value (org-element-at-point)) ' +
+            json.dumps(source + "\n") + ')', "org-fixture-source")
 
 
 def main():
@@ -39,7 +41,7 @@ def main():
 
             run_block(frame)
             wait(frame, "Evaluate this python code block")
-            frame.evaluate("window.__wasmacsDebugSendInputBytes([121,101,115,13])")
+            key(frame, "y")
             page.wait_for_function("document.querySelector('.js-plotly-plot')?.data?.[0]?.type === 'scatter'")
             wait(frame, "64 samples, peak")
             observe(frame, '(string-match-p (regexp-quote "#+RESULTS:\\n: 64 samples, peak 1.000") (buffer-string))',

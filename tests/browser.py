@@ -81,11 +81,24 @@ def elisp(frame, form):
     frame.evaluate("window.__wasmacsDebugSendInputBytes([27, 58])")
     frame.wait_for_function("window.__wasmacsDebugScreenText().split('\\n').some(line => line.startsWith('Eval:'))",
                             timeout=15000)
-    frame.evaluate("""async form => {
-        const bytes = new TextEncoder().encode(form);
-        for (let i = 0; i < bytes.length; i += 48) {
-            window.__wasmacsDebugSendInputBytes(bytes.slice(i, i + 48));
-            await new Promise(resolve => setTimeout(resolve, 15));
+    frame.evaluate(r"""async form => {
+        const compact = text => text.replace(/[\s\\]/g, "");
+        const screen = () => compact(window.__wasmacsDebugScreenText());
+        const chars = Array.from(form), encoder = new TextEncoder();
+        let prefix = "";
+        for (let i = 0; i < chars.length; i += 16) {
+            const chunk = chars.slice(i, i + 16).join("");
+            prefix += chunk;
+            window.__wasmacsDebugSendInputBytes(encoder.encode(chunk));
+            // Emacs can yield to its timers in the middle of a minibuffer
+            // read. Wait for the echoed suffix before sending more input.
+            // Ignore terminal padding and Emacs's right-margin wrap mark.
+            const tail = compact(prefix).slice(-22);
+            const until = performance.now() + 5000;
+            while (!screen().includes(tail)) {
+                if (performance.now() >= until) throw Error("Emacs fixture input stopped at " + JSON.stringify(tail));
+                await new Promise(resolve => setTimeout(resolve, 10));
+            }
         }
         window.__wasmacsDebugSendInputBytes([13]);
     }""", form)

@@ -78,10 +78,17 @@ def repl(page, source, expected, kind="result", contains=False):
 def elisp(frame, form):
     # The upstream terminal test hook writes key bytes to the actual Emacs
     # input queue. Only fixture setup uses Lisp; tested shortcuts use Chromium.
-    frame.evaluate(
-        "form => window.__wasmacsDebugSendInputBytes([...new TextEncoder().encode('\\x1b:' + form + '\\r')])",
-        form,
-    )
+    frame.evaluate("window.__wasmacsDebugSendInputBytes([27, 58])")
+    frame.wait_for_function("window.__wasmacsDebugScreenText().split('\\n').some(line => line.startsWith('Eval:'))",
+                            timeout=15000)
+    frame.evaluate("""async form => {
+        const bytes = new TextEncoder().encode(form);
+        for (let i = 0; i < bytes.length; i += 48) {
+            window.__wasmacsDebugSendInputBytes(bytes.slice(i, i + 48));
+            await new Promise(resolve => setTimeout(resolve, 15));
+        }
+        window.__wasmacsDebugSendInputBytes([13]);
+    }""", form)
 
 
 def editor_keys(page, frame, *keys):

@@ -7,8 +7,23 @@ def screen(frame):
     return frame.evaluate("window.__wasmacsDebugScreenText()")
 
 def source(frame, text, position=None):
-    elisp(frame, "(progn (delete-other-windows) (erase-buffer) (insert "+json.dumps(text)+") (goto-char "+(str(position) if position else "(point-max)")+") (message \"ty-fixture-ready\"))")
-    frame.wait_for_function("window.__wasmacsDebugScreenText().includes('ty-fixture-ready')",timeout=12000)
+    if not frame.page.evaluate("!!window.somaTyFixtureListener"):
+        # Wait for the first keyboard-read boundary after Doom finishes starting.
+        frame.wait_for_function("window.__wasmacsDebugScreenText().includes('Doom loaded') || window.__wasmacsDebugIdleWaitCount > 8", timeout=20000)
+    # ElDoc legitimately owns the echo area shortly after moving point.
+    # Acknowledge fixture writes over the same editor-to-page bridge as real commands.
+    frame.page.evaluate("""() => {
+      if (!window.somaTyFixtureListener) {
+        window.somaTyFixtureListener = true;
+        window.addEventListener("message", event => {
+          if (event.origin !== location.origin || event.data?.type !== "wasmacs:message") return;
+          if (JSON.parse(event.data.text).type === "ty-test-fixture") window.somaTyFixture = true;
+        });
+      }
+      window.somaTyFixture = false;
+    }""")
+    elisp(frame, "(progn (delete-other-windows) (erase-buffer) (insert "+json.dumps(text)+") (goto-char "+(str(position) if position else "(point-max)")+") (soma--send (list :type \"ty-test-fixture\")))")
+    frame.page.wait_for_function("window.somaTyFixture",timeout=20000)
 
 def key(frame, *keys):
     editor=frame.locator(".xterm-helper-textarea");editor.focus()

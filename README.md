@@ -11,12 +11,12 @@ python3 prepare.py
 python3 serve.py
 ```
 
-Open <http://localhost:8765/> in desktop Chrome or Chromium. The HTTP server serves static files. All code evaluation and plotting happen in the tab. A completed distribution is about 102 MiB. First startup also needs memory for the decompressed Emacs filesystem and both Wasm runtimes.
+Open <http://localhost:8765/> in desktop Chrome or Chromium. The HTTP server serves static files. All code evaluation and plotting happen in the tab. A completed distribution is about 111 MiB. First startup also needs memory for the decompressed Emacs filesystem and the Wasm runtimes.
 
 ## Python language services (experimental)
 
 Soma embeds Astral's real ty WebAssembly engine in a third, independent browser
-worker. The first completion or semantic query loads ty on demand. It mirrors
+worker. Editing a Python file or requesting a semantic operation starts ty on demand. It mirrors
 the active Python buffer, other open Python buffers, and small saved project
 files under /home/user, and indexes the Python sources and type stubs extracted
 from the exact NumPy wheel used by the execution kernel. Neither editor content
@@ -31,6 +31,10 @@ nor analysis results are sent to a remote service.
 | C-c C-d | Show type and documentation |
 | C-c C-h | Show call signatures |
 | C-c C-k | Show static diagnostics |
+| C-c C-n | Rename the symbol at point across the analyzed project |
+| C-c i | Complete an unqualified name and insert its import |
+| C-c C-v | Toggle inline type and parameter hints |
+| M-x soma-ty-eglot | Connect the built-in Eglot client to local ty |
 
 Try typing np.linsp or x.resha after x = np.arange(8). The preview is not
 inserted until completion is accepted. Library navigation displays a read-only
@@ -38,13 +42,21 @@ source excerpt, while local project navigation visits the real file. Static
 analysis does not execute Python. Cached offline releases contain the entire
 ty engine and NumPy analysis inputs.
 
-This first adapter uses the upstream ty_wasm API, not the full LSP JSON-RPC
-wire protocol or Eglot. It limits project snapshots to 64 files and 300,000
-characters; additional library packages, auto-import edits, live Flymake
-diagnostics, rename and inlay hints are not enabled. Python REPL variables
-and injected plotting helpers are dynamic and are not automatically treated
-as declared source symbols. The upstream browser artifacts are pinned and
-checksummed; see [engine provenance](third_party/ty/README.md).
+Flymake reports diagnostics after edits. ElDoc shows the call signature as you
+move through its arguments. Rename uses ty's semantic references, confirms
+multi-file changes, and leaves the edited buffers open for review and saving
+with **C-x s**. Inlay hints are display overlays.
+
+Soma also includes an optional Eglot connection. **M-x soma-ty-eglot** starts
+a local JSON-RPC language server worker. Eglot handles document synchronization,
+completion, hover, signature help, source navigation, rename, inlay hints and
+diagnostics. **M-x eglot-shutdown** closes the connection. The ordinary Python
+bindings work without starting Eglot.
+
+The project mirror covers up to 64 Python files and 300,000 characters under
+`/home/user`. Saved project sources and the bundled stubs drive static
+analysis. Variables created only at the REPL live in the Python kernel.
+See the [ty engine provenance](third_party/ty/README.md).
 
 ## Arrange your workspace
 
@@ -75,9 +87,33 @@ surface(np.cos(a*a + b*b) / (1 + a*a + b*b), x=u, y=u, title="Wave field")
 
 The kernel provides `plot(x, y)`, `scatter(x, y)`, `heatmap(z)`, `surface(z, x=None, y=None)`, and `scatter3d(x, y, z)`. Each takes an optional title. Evaluations show stdout, stderr, the final expression, and tracebacks. Top-level `await` works. If Python is starting or busy, Emacs evaluations queue in order. **Interrupt** cancels queued evaluations and interrupts the running Python loop while preserving the namespace. **Restart kernel** starts a fresh interpreter.
 
+## Keep a scientific notebook in Org
+
+Run **M-x soma-org-open-example** to open `lab-notes.org`. Press **C-c C-c**
+inside its first Python block and answer Org’s execution prompt. The block
+prints a measurement under `#+RESULTS:` and draws the sampled signal in
+**Python & figures**. The second block reuses that array to draw a 3D surface.
+You can inspect the same variables at the REPL.
+
+For your own experiments, use a Python source block in an Org file. Use
+`:results output` for printed text or `:results value` for the final
+expression. **C-x C-s** saves the source and textual results. Rerun a block
+to regenerate its interactive figure after reopening the site. A block edited
+during execution leaves its earlier output in the REPL.
+
 ## Work with an API
 
 Use **HTTP / HAR** to compose a request. Inspect the status, elapsed time, response headers and JSON or text. **Inspect in Python** binds the response to a Python dictionary. For a JSON object containing a numeric `values` array, evaluate `np.asarray(response["body"]["values"]).mean()`.
+
+Each send adds a local history entry. Select an entry to inspect its response,
+expand a **JSON tree**, or choose a second response to **Diff** status, headers
+and body. **Schema** infers field types and shared or optional properties from
+the selected JSON samples. Select **Inspect in Python** to analyze that response
+at the REPL or from an Org block.
+
+History keeps the latest 20 requests and up to 8 MB of response data in tab memory. Each response is capped at 2 MB. Truncated responses remain available as raw text. Opt in to **Keep method, origin, path and
+status after reload** to retain that metadata and the request time. Loading an
+address into the composer lets you review it before sending again.
 
 The composer follows the browser's CORS and mixed-content rules and omits ambient credentials. You can also call `await http(url)` directly from Python. The optional [Chrome DevTools panel](chrome/README.md) exports request metadata from the inspected tab. Import a HAR, choose a request, review the fields, then click **Send**. Bodies and query strings are omitted by the panel exporter.
 
@@ -105,6 +141,9 @@ python3 tests/browser_home.py
 python3 tests/browser_layout.py
 python3 tests/browser_ty.py
 python3 tests/browser_ty_extended.py
+python3 tests/browser_ty_tools.py
+python3 tests/browser_eglot.py
+python3 tests/browser_org.py
 ```
 
 Set `SOMA_CHROMIUM` to use an existing Chromium binary. The browser suites use disposable profiles and loopback servers. The main suite operates the Emacs terminal, runs NumPy, inspects figures, saves a file, and opens it again offline. The HTTP suite exercises the exporter's Chrome callback contract, then makes real browser requests to a fixture with and without CORS. The offline suite exercises concurrent provisioning, failed updates and cold startup.

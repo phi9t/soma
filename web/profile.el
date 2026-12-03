@@ -68,7 +68,18 @@
 (define-key python-mode-map (kbd "C-c C-f") #'soma-eval-defun)
 (define-key python-mode-map (kbd "C-c C-z") #'soma-focus-repl)
 
+(load "/soma/doom/modules/tools/soma/editor-bridge.el" nil t)
 (load "/soma/doom/modules/tools/soma/ty.el" nil t)
+(load "/soma/doom/modules/tools/soma/soma-org.el" nil t)
+
+(with-eval-after-load 'eglot
+  (load "/soma/doom/modules/tools/soma/soma-eglot.el" nil t))
+
+(defun soma-ty-eglot ()
+  "Start Eglot with the browser-local ty server."
+  (interactive)
+  (require 'eglot)
+  (soma-eglot-connect))
 
 (defun soma-open-workbench ()
   "Open the persistent scratch file and report the editor that actually booted."

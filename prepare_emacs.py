@@ -75,6 +75,24 @@ def prepare_emacs(source, dest, revision):
     text = replace_once(text, '    window.removeEventListener("message", onOptions);',
                         """    window.removeEventListener("message", onOptions);
     if (Number.isInteger(event.data.fontSize) && event.data.fontSize >= 10 && event.data.fontSize <= 24) somaFontSize = event.data.fontSize;""")
+    text = replace_once(text, '    if (msg.type === "host-network-fetch") {',
+                        '    if (msg.type === "soma-eglot") { window.parent.postMessage(msg, location.origin); return; }\n'
+                        '    if (msg.type === "host-network-fetch") {')
+    text = replace_once(text, "let inputSAB  = null;",
+                        (Path(__file__).parent / "doom/editor-replies.js").read_text() + "\nlet inputSAB  = null;")
+    text = replace_once(text, '    if (msg.type === "host-network-fetch") {',
+                        '    if (msg.type === "soma-editor-mailbox") { somaReplySlot = msg.shared; somaReplies = []; return; }\n'
+                        '    if (msg.type === "host-network-fetch") {')
+    text = replace_once(text, '    if (event.data?.type === "wasmacs:input" &&',
+                        '''    if (event.data?.type === "soma:editor-reply") {
+      const bytes = event.data.bytes;
+      if (somaReplySlot && bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= 18000) {
+        somaReplies.push(bytes);
+        somaFlushReplies();
+      }
+      return;
+    }
+    if (event.data?.type === "wasmacs:input" &&''')
     editor.write_text(text)
 
     # Upstream uses one origin-wide key. Bind both the iframe and its worker

@@ -31,6 +31,9 @@ jobs:
           python tests/browser_layout.py
           python tests/browser_ty.py
           python tests/browser_ty_extended.py
+          python tests/browser_ty_tools.py
+          python tests/browser_eglot.py
+          python tests/browser_org.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

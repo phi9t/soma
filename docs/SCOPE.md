@@ -4,13 +4,13 @@ Soma ships one static directory. Desktop Chromium is the qualification target. T
 
 ## Editor and computation
 
-The `:tools soma` module supplies Python-mode evaluation and native keybindings. Editor messages pass source, filename, starting line and selection kind into the Python worker. Saved editor files persist in IndexedDB. Python source evaluation shares the interpreter's namespace across editor and REPL commands. Kernel restarts clear variables and the Python virtual filesystem.
+The `:tools soma` module supplies Python-mode evaluation, Org Python blocks and native keybindings. A local ty worker serves editor diagnostics, completions, refactorings and hints. Eglot can connect to ty over an in-tab JSON-RPC transport. Editor messages pass source, filename, starting line and selection kind into the Python worker. Saved editor files persist in IndexedDB. Python source evaluation shares the interpreter's namespace across editor and REPL commands. Kernel restarts clear variables and the Python virtual filesystem.
 
 Line, scatter and heatmap figures use Plotly. Surface and 3D scatter require browser WebGL. Plot data crosses the worker boundary as JSON. Each figure can be explored independently and removed to release browser resources.
 
 ## Web requests
 
-The HTTP composer and Python's asynchronous `http` helper use browser fetch. Access to cross-origin responses depends on the endpoint's CORS headers. Requests are explicit and use the browser's normal transport. Manual HAR import loads request metadata for review. The optional Chrome DevTools panel adds a metadata export command. URL paths and custom headers may still contain sensitive values.
+The HTTP composer and Python's asynchronous `http` helper use browser fetch. Access to cross-origin responses depends on the endpoint's CORS headers. Requests are explicit and use the browser's normal transport. The history keeps response bodies in tab memory for JSON inspection, schema inference and comparison. With opt-in, origin, path, method, status and time persist locally. Manual HAR import loads request metadata for review. The optional Chrome DevTools panel adds a metadata export command. URL paths and custom headers may still contain sensitive values.
 
 ## Persistence and hosting
 

@@ -25,7 +25,8 @@ def prepare_doom(root, cache, dist, get):
                 files["doom/" + name] = member.read().decode()
     files["doom/.local/etc/@/init.30.2.el"] = (root / "doom/profile.el").read_text()
     files["doom/modules/tools/soma/config.el"] = (root / "web/profile.el").read_text()
-    files["doom/modules/tools/soma/ty.el"] = (root / "web/ty.el").read_text()
+    for name in ("editor-bridge.el", "soma-eglot.el", "ty.el", "soma-org.el"):
+        files["doom/modules/tools/soma/" + name] = (root / "web" / name).read_text()
     for name in ("doom-themes-base.el", "doom-themes.el", "doom-one-theme.el"):
         files["themes/" + name] = (dist / "doom" / name).read_text()
 
@@ -33,7 +34,9 @@ def prepare_doom(root, cache, dist, get):
     worker = dist / "wasmacs/app/src/emacs-atomics-pdump-worker.js"
     source = worker.read_text()
     source = replace_expected(source, "  installXtermTermShim(Module.FS);",
-                              (root / "doom/mount.js").read_text() + "\n  installXtermTermShim(Module.FS);")
+                              (root / "doom/mount.js").read_text() + "\n" +
+                              (root / "doom/eglot-mailbox.js").read_text() + "\n" +
+                              (root / "doom/editor-mailbox.js").read_text() + "\n  installXtermTermShim(Module.FS);")
     # Select $HOME explicitly: Wasmacs reports different login and real names.
     source = replace_expected(source, '"--quick", "--no-splash", "-nw", ...COMMON_EVALS',
                               '"--user=", "--init-directory=/soma/doom", "--no-site-file", "--no-splash", "-nw", ...COMMON_EVALS', 2)
